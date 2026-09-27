@@ -15,10 +15,13 @@ description: 用 VoxelCraft DSL 生成体素 / Minecraft 建筑并通过多视�
    - 组成：主体、结构、屋顶、地形、附属物，各部分给出包围盒坐标。
    - 材质调色板：3–6 种主材质，写出具体方块 id。
    - 该建筑最有辨识度的 3 个特征，它们是评判成败的标准。
+   - **需求清单**：把用户需求里每一条明确要求（颜色、尺寸、构件、环境等）逐条编号列出。
 2. `voxel_start({name, prompt})`，得到 `run_id` 和 `script_path`。
 3. 用 Write 把完整脚本写到 `script_path`，然后调用 `voxel_build({run_id, script_path})`。
 4. **看图 + 看诊断**，按下面的「质量清单」逐项写出本轮评审，并给出严格自评分（见评分尺度）：
    - 诊断里的 `issues`、`floating`、`pillars.ungrounded` 必须清零。
+   - **逐条核对需求清单，以「在渲染图里看得见」为准**，脚本里写了不算：放在檐下阴影里、被树挡住、面积太小的点缀，评委都看不到。看不到就加大面积、换到显眼位置，或者换更醒目的颜色。
+   - 用评委的眼光看成品视角：画面中心最显眼的瑕疵是什么？先修它。
    - 列出**最多 3 条**本轮要改的点，按对整体观感的影响排序。优先改轮廓和比例，其次是结构，最后是细节。
    - 每轮至少用一次 `voxel_render` 看细节（换角度的 beauty 图，或关键部位的 single 大图），四视图太小，看不出细节问题。
 5. 用 **Edit** 修改脚本（不要整份重写），再 `voxel_build`。重复第 4–5 步。
@@ -71,12 +74,24 @@ b.tree({ at:[4,32], kind:"oak" });
 核心：`set / fill / clear / replace / line / cylinder / ellipsoid / with / symmetric / repeat / range / mix / noise / groundY / get / log`
 构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / corbels / roof / foundation / terrain / tree / forest`
 
+## 材质与配色
+
+- `mix()` 只混**同一色调**的方块（如 `stone_bricks` + `mossy_stone_bricks`，或 `spruce_planks` + `stripped_spruce_wood`），变体占比 ≤ 20%。深浅差别大的组合（`oak_planks` + `birch_planks`）远看就是噪点。地板、墙面这类大平面宁可用单一材质。
+- 常用配色（按风格）：
+  - 日式寺社：屋面 `dark_oak`（最深的木色，近黑可换 `deepslate_tile`/`blackstone`）；柱与贯用 `stripped_spruce_log` / `spruce`；白壁 `white_concrete` / `calcite`；朱漆 `red_concrete`（鲜）/ `red_terracotta`（暗）/ `mangrove_planks`；石基 `stone_bricks` / `polished_andesite`。
+  - 中式殿阁：屋面 `deepslate_tile` / `mud_brick`；朱柱 `red_concrete` / `crimson_planks`；金黄点缀 `gold_block` / `yellow_terracotta`。
+  - 欧式中世纪：`cobblestone` / `stone_bricks` 墙基，`oak` / `spruce` 木框 + `white_terracotta` 填充，屋面 `spruce` / `deepslate_tile`。
+- 点缀色要放在**阳光能照到、视线正对**的地方（立面柱子、栏杆、檐口外沿），不要只放在深檐下面。
+
 ## 构件技巧
 
 - 细的横向构件（贯、檩、栏杆扶手）用 `_slab` 更通透；粗的承重构件用 `_log` / `stripped_*_log`，也可以用 size:2 的粗柱。
 - 格构不宜过密，否则远看像实心木箱。层距一般 4–6 格，并确认透过格构能看见后面的柱子。
 - 屋檐三件套：`overhang` 深出檐 + `fascia` 檐口线 + 墙顶下方的 `corbels`。
-- 地形先用函数塑形（平台 + 陡坡 + 坡脚），默认的自动材质会处理草、土、岩的过渡，植被用 `forest` 撒。
+- 地形先用函数塑形，默认的自动材质会处理草、土、岩的过渡，植被用 `forest` 撒。塑形要点：
+  - 用 `fbm(x,z,scale)` 加起伏，别让平台是一块完全平整的方块。
+  - 用 `smoothstep` 把坡顶、坡脚做圆，避免直角转折。
+  - 大体块两侧也要有高差变化（山谷、山脊），而不是笔直的剖面。
 
 ## 常见坑
 

@@ -7,12 +7,17 @@ const root = join(out, "..", "..", "..");
 const read = p => (existsSync(p) ? readFileSync(p, "utf8") : null);
 const run = readdirSync(out).filter(d => d.startsWith("kiyomizu-")).map(d => join(out, d))[0];
 
-let judge = null;
-try {
-  const j = JSON.parse(read(join(out, "judge.json")));
-  const blocks = [...String(j.result).matchAll(/```json\s*([\s\S]*?)```/g)];
-  judge = JSON.parse(blocks[blocks.length - 1][1]);
-} catch { /* 没有评分 */ }
+// 解析每位评委的 JSON；多位评委时各项取平均，strengths/weaknesses 取第一位的
+const judges = [];
+for (const f of ["judge.json", "judge-1.json", "judge-2.json"]) {
+  try {
+    const j = JSON.parse(read(join(out, f)));
+    const blocks = [...String(j.result).matchAll(/```json\s*([\s\S]*?)```/g)];
+    judges.push(JSON.parse(blocks[blocks.length - 1][1]));
+  } catch { /* 该评委没有有效评分 */ }
+}
+const KEYS = ["roof", "kakezukuri", "proportion", "terrain", "detail", "total"];
+const judge = judges.length ? { ...judges[0], ...Object.fromEntries(KEYS.map(k => [k, +(judges.reduce((a, j) => a + j[k], 0) / judges.length).toFixed(1)])), n: judges.length, each: judges.map(j => j.total) } : null;
 
 let session = {};
 for (const line of (read(join(out, "transcript.jsonl")) ?? "").split("\n")) {
@@ -37,9 +42,9 @@ writeFileSync(join(out, "summary.json"), JSON.stringify(summary, null, 1));
 
 const hist = join(root, "bench", "HISTORY.md");
 if (!existsSync(hist)) writeFileSync(hist, "# 清水寺基准历史\n\n固定提示词：`bench/kiyomizu.prompt.md`；评分标准：`bench/rubric.md`（5 项 × 10 分）。\n");
-const s = judge ? `${judge.total}/50（屋顶 ${judge.roof} · 懸造 ${judge.kakezukuri} · 比例 ${judge.proportion} · 地形 ${judge.terrain} · 细节 ${judge.detail}）` : "无评分";
+const s = judge ? `${judge.total}/50${judge.n > 1 ? `（${judge.n} 位评委：${judge.each.join(" / ")}）` : ""}（屋顶 ${judge.roof} · 懸造 ${judge.kakezukuri} · 比例 ${judge.proportion} · 地形 ${judge.terrain} · 细节 ${judge.detail}）` : "无评分";
 const rel = p => relative(join(root, "bench"), p);
-appendFileSync(hist, `
+if (!readFileSync(hist, "utf8").includes(`## ${basename(out)}\n`)) appendFileSync(hist, `
 ## ${basename(out)}
 
 - **评分**：${s}

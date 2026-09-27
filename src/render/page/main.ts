@@ -63,9 +63,10 @@ export class SceneBuilder {
 
   private lights() {
     const s = this.scene;
-    s.add(new THREE.HemisphereLight(0xdde8ff, 0x7a6a55, 1.25));
-    s.add(new THREE.AmbientLight(0xffffff, 0.25));
-    const sun = new THREE.DirectionalLight(0xfff1dc, 2.3);
+    // 对比度偏高的日光：让深色材质（dark_oak 等）保持深沉，阴影清晰
+    s.add(new THREE.HemisphereLight(0xdde8ff, 0x6a5a48, 0.95));
+    s.add(new THREE.AmbientLight(0xffffff, 0.12));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
     const dir = new THREE.Vector3(0.55, 1.0, 0.75).normalize();
     sun.position.copy(this.center).addScaledVector(dir, this.radius * 2);
     sun.target.position.copy(this.center);

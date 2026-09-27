@@ -232,6 +232,16 @@ export class Builder {
     const top = h(ix, iz) * (1 - sx) + h(ix + 1, iz) * sx, bot = h(ix, iz + 1) * (1 - sx) + h(ix + 1, iz + 1) * sx;
     return top * (1 - sz) + bot * sz;
   }
+  /** 分形噪声（多个倍频叠加），比 noise 更自然，适合地形 [0,1) */
+  fbm(x: number, z: number, scale = 24, octaves = 4, seed = 0): number {
+    let sum = 0, amp = 1, norm = 0, f = 1;
+    for (let i = 0; i < octaves; i++) { sum += this.noise(x * f, z * f, scale, seed + i * 17) * amp; norm += amp; amp *= 0.5; f *= 2; }
+    return sum / norm;
+  }
+  /** 平滑阶跃：x 从 a 到 b 时由 0 平滑过渡到 1（塑造坡顶、坡脚的圆角） */
+  smoothstep(a: number, b: number, x: number) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+  lerp(a: number, b: number, t: number) { return a + (b - a) * t; }
+  clamp(v: number, lo: number, hi: number) { return Math.max(lo, Math.min(hi, v)); }
   log(...args: unknown[]) { if (this.logs.length < 50) this.logs.push(args.map(a => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")); }
   note(text: string) { this.meta.notes.push(text); }
 

@@ -30,7 +30,10 @@ $(cat "$ROOT/bench/kiyomizu.prompt.md")
 $(cat "$ROOT/bench/rubric.md")
 
 请用 Read 工具查看这三张图：$RUN/final.jpg、$RUN/final-nw.jpg、$SHEET。然后按标准打分，只评价图像，不需要看任何代码。"
-  echo "▶ judge"
-  ( cd "$RUN" && timeout 10m claude -p "$JUDGE" --allowedTools Read --max-turns 8 --output-format json > "$OUT/judge.json" 2> "$OUT/judge.err" ) || echo "⚠ judge 退出码 $?"
+  # 两位独立评委（各自全新会话）取平均，降低单次打分的噪声
+  for k in 1 2; do
+    echo "▶ judge $k"
+    ( cd "$RUN" && timeout 10m claude -p "$JUDGE" --allowedTools Read --max-turns 8 --output-format json > "$OUT/judge-$k.json" 2> "$OUT/judge-$k.err" ) || echo "⚠ judge $k 退出码 $?"
+  done
 fi
 node "$ROOT/scripts/bench-report.mjs" "$OUT" "$TAG"

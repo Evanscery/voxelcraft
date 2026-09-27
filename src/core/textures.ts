@@ -118,7 +118,9 @@ export function suggestBlocks(name: string, n = 3): string[] {
   const suffix = /_(stairs|slab|fence|fence_gate|wall|pane|trapdoor|door|carpet|log|planks|leaves)$/.exec(name)?.[0];
   let pool = [...vanillaBlockNames()];
   if (suffix) { const same = pool.filter(b => b.endsWith(suffix)); if (same.length) pool = same; }
-  return pool.map(c => [c, lev(name, c)] as const).sort((a, b) => a[1] - b[1]).slice(0, n).map(s => s[0]);
+  // 包含关系优先（如 chain → iron_chain），其次按编辑距离
+  const score = (c: string) => (c.includes(name) ? -100 + c.length - name.length : lev(name, c));
+  return pool.map(c => [c, score(c)] as const).sort((a, b) => a[1] - b[1]).slice(0, n).map(s => s[0]);
 }
 
 function lev(a: string, b: string): number {

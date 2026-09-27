@@ -15,7 +15,7 @@ const CROSS = new Set([
   "sweet_berry_bush", "oak_sapling", "spruce_sapling", "birch_sapling", "cherry_sapling", "bamboo_sapling",
   "sugar_cane", "cobweb", "brown_mushroom", "red_mushroom", "wither_rose", "pink_petals", "torchflower",
 ]);
-const AXIS = /(_log|_stem|_wood|_hyphae)$|^(quartz_pillar|purpur_pillar|hay_block|bone_block|basalt|polished_basalt|bamboo_block|stripped_bamboo_block|deepslate|muddy_mangrove_roots|chain)$/;
+const AXIS = /(_log|_stem|_wood|_hyphae)$|^(quartz_pillar|purpur_pillar|hay_block|bone_block|basalt|polished_basalt|bamboo_block|stripped_bamboo_block|deepslate|muddy_mangrove_roots)$/;
 
 export function blockInfo(name: string): BlockInfo {
   if (name === "air" || name === "cave_air" || name === "void_air") return { shape: "air", layer: "opaque" };
@@ -29,8 +29,8 @@ export function blockInfo(name: string): BlockInfo {
   if (name.endsWith("_trapdoor")) return { shape: "trapdoor", layer: "cutout" };
   if (name.endsWith("_door")) return { shape: "door", layer: "cutout" };
   if (name.endsWith("_carpet") || name === "moss_carpet") return { shape: "carpet", layer: "opaque" };
-  if (name === "lantern" || name === "soul_lantern") return { shape: "lantern", layer: "cutout" };
-  if (name === "chain") return { shape: "chain", layer: "cutout" };
+  if (name.endsWith("lantern") && name !== "jack_o_lantern" && name !== "sea_lantern") return { shape: "lantern", layer: "cutout" };
+  if (name === "chain" || name.endsWith("_chain")) return { shape: "chain", layer: "cutout" };
   if (name === "torch" || name === "soul_torch") return { shape: "torch", layer: "cutout" };
   if (name.endsWith("_leaves")) return { shape: "leaves", layer: "cutout" };
   if (CROSS.has(name)) return { shape: "cross", layer: "cutout" };
@@ -52,7 +52,7 @@ export function defaultProps(name: string): Props {
   switch (blockInfo(name).shape) {
     case "stairs": return { facing: "north", half: "bottom" };
     case "slab": return { type: "bottom" };
-    case "axis": return name === "chain" ? { axis: "y" } : { axis: "y" };
+    case "axis": case "chain": return { axis: "y" };
     case "trapdoor": return { facing: "north", half: "bottom", open: "false" };
     case "door": return { facing: "north", half: "lower", hinge: "left", open: "false" };
     case "fence_gate": return { facing: "north", open: "false" };

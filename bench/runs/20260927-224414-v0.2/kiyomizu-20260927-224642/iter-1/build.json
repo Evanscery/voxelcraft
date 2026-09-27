@@ -1,0 +1,143 @@
+{
+ "fatal": null,
+ "issues": [
+  {
+   "type": "unknown_block",
+   "message": "未知方块 \"chain\"，是否想用: air / cake / chest",
+   "line": 84,
+   "count": 1
+  }
+ ],
+ "logs": [],
+ "notes": [],
+ "execMs": 1245,
+ "analysis": {
+  "blockCount": 356967,
+  "terrainCount": 328518,
+  "bounds": {
+   "min": [
+    -2,
+    2,
+    -3
+   ],
+   "max": [
+    115,
+    77,
+    124
+   ],
+   "size": [
+    118,
+    76,
+    128
+   ]
+  },
+  "building": {
+   "min": [
+    19,
+    12,
+    6
+   ],
+   "max": [
+    92,
+    77,
+    74
+   ],
+   "size": [
+    74,
+    66,
+    69
+   ],
+   "meters": "37.0m × 33.0m × 34.5m（按 1 格=0.5m）"
+  },
+  "paletteTop": [
+   [
+    "stone",
+    256856
+   ],
+   [
+    "dirt",
+    37447
+   ],
+   [
+    "grass_block",
+    11910
+   ],
+   [
+    "andesite",
+    8455
+   ],
+   [
+    "dark_oak_planks",
+    8286
+   ],
+   [
+    "stripped_spruce_log",
+    7214
+   ],
+   [
+    "cherry_leaves",
+    3162
+   ],
+   [
+    "oak_leaves",
+    3125
+   ],
+   [
+    "spruce_planks",
+    3040
+   ],
+   [
+    "tuff",
+    2830
+   ],
+   [
+    "cobblestone",
+    2805
+   ],
+   [
+    "spruce_slab",
+    1791
+   ]
+  ],
+  "floating": {
+   "blocks": 0,
+   "groups": []
+  },
+  "pillars": {
+   "count": 109,
+   "ungrounded": 4,
+   "samples": [
+    [
+     87,
+     43,
+     54
+    ],
+    [
+     87,
+     43,
+     55
+    ],
+    [
+     87,
+     43,
+     60
+    ],
+    [
+     87,
+     43,
+     61
+    ]
+   ],
+   "length": {
+    "min": 2,
+    "max": 30,
+    "mean": 13,
+    "distinct": 21
+   }
+  },
+  "symmetry": {
+   "x": 0.96,
+   "z": 0.13
+  }
+ }
+}

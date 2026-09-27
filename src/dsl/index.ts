@@ -231,6 +231,8 @@ export class Dsl extends Builder {
     rect: Rect; height: number | ((x: number, z: number) => number); surface?: BlockArg; sub?: string; subDepth?: number; core?: string; bottom?: number;
     /** 坡度自适应（默认开启，指定 surface 时关闭）：缓坡草地、中坡土石混杂、陡坡/崖面露出岩石 */
     auto?: boolean; rock?: BlockArg; scree?: BlockArg;
+    /** 内部列只填到「最低邻列表面 - shell」为止（看不见的地下不填，省方块）；边缘列始终填满以保持剖面完整 */
+    shell?: number;
   }) {
     const [[x1, z1], [x2, z2]] = norm(o.rect);
     const hf = typeof o.height === "number" ? () => o.height as number : o.height;
@@ -246,9 +248,15 @@ export class Dsl extends Builder {
       bottom = mn - 2;
     }
     this.asTerrain(() => {
+      const shell = o.shell ?? 4;
       for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) {
         const h = H(x, z);
-        if (!auto) { for (let y = bottom!; y <= h; y++) this.set([x, y, z], y === h ? surface : y >= h - sd ? sub : core); continue; }
+        let from = bottom!;
+        if (x > x1 && x < x2 && z > z1 && z < z2) {
+          const lo = Math.min(H(x + 1, z), H(x - 1, z), H(x, z + 1), H(x, z - 1), h);
+          from = Math.max(bottom!, lo - shell);
+        }
+        if (!auto) { for (let y = from; y <= h; y++) this.set([x, y, z], y === h ? surface : y >= h - sd ? sub : core); continue; }
         // 该列与四邻的最大高差决定地表：≤1 草地，2 土石混杂，≥3 岩石（整列岩心外露，崖面才自然）
         let slope = 0;
         for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -259,7 +267,7 @@ export class Dsl extends Builder {
         const wob = this.noise(x, z, 5, 3) * 1.2;
         const top = slope + wob >= 3 ? rock : slope + wob >= 1.8 ? scree : surface;
         const soil = slope + wob >= 3 ? 0 : slope >= 2 ? 1 : sd;
-        for (let y = bottom!; y <= h; y++) this.set([x, y, z], y === h ? top : y >= h - soil ? sub : slope >= 2 ? rock : core);
+        for (let y = from; y <= h; y++) this.set([x, y, z], y === h ? top : y >= h - soil ? sub : slope >= 2 ? rock : core);
       }
     });
   }
@@ -277,8 +285,8 @@ export class Dsl extends Builder {
     const woodKind = kind === "pine" ? "spruce" : kind === "maple" ? "oak" : kind;
     const log = `${woodKind}_log`;
     const leaves = kind === "maple" ? this.mix({ nether_wart_block: 3, oak_leaves: 1 }) : `${woodKind === "cherry" ? "cherry" : kind === "pine" ? "spruce" : woodKind}_leaves`;
-    const h = o.height ?? Math.round((conifer ? 9 : kind === "cherry" ? 6 : 7) * (0.8 + r0(1) * 0.45));
-    const r = o.radius ?? Math.round((conifer ? 3 : kind === "cherry" ? 4 : 3) * (0.8 + r0(2) * 0.45));
+    const h = o.height ?? Math.round((conifer ? 9 : kind === "cherry" ? 5 : 6) * (0.8 + r0(1) * 0.45));
+    const r = o.radius ?? Math.round((conifer ? 3 : 4) * (0.8 + r0(2) * 0.4));
     const base = g + 1;
     const placed: V3[] = [];
     const leaf = (p: V3) => { if (this.isEmpty(p)) { this.set(p, leaves); placed.push(p); } };
@@ -317,17 +325,19 @@ export class Dsl extends Builder {
         this.set([tx, base + y, tz], log, { axis: "y" });
       }
       const top: V3 = [tx, base + h - 1, tz];
-      const blobs = 2 + Math.floor(r0(5) * 3);
-      const flat = kind === "cherry" ? 0.55 : kind === "birch" ? 1.1 : 0.8;
-      const centers: V3[] = [[top[0], top[1] + 1, top[2]]];
+      // 团块沿水平方向均匀散开（避免上下叠成「糖葫芦」），树冠整体宽而扁
+      const blobs = 3 + Math.floor(r0(5) * 3);
+      const flat = kind === "cherry" ? 0.5 : kind === "birch" ? 0.9 : 0.62;
+      const centers: V3[] = [[top[0], top[1], top[2]]];
+      const a0 = r0(9) * Math.PI * 2;
       for (let i = 0; i < blobs; i++) {
-        const a = r0(10 + i) * Math.PI * 2, d = r * (0.45 + r0(20 + i) * 0.35);
-        const c: V3 = [Math.round(top[0] + Math.cos(a) * d), top[1] + Math.round((r0(30 + i) - 0.3) * 2), Math.round(top[2] + Math.sin(a) * d)];
+        const a = a0 + (i / blobs) * Math.PI * 2 + (r0(10 + i) - 0.5) * 0.8, d = r * (0.55 + r0(20 + i) * 0.35);
+        const c: V3 = [Math.round(top[0] + Math.cos(a) * d), top[1] - (r0(30 + i) < 0.4 ? 1 : 0), Math.round(top[2] + Math.sin(a) * d)];
         centers.push(c);
         this.beam([top[0], top[1] - 1, top[2]], [c[0], c[1] - 1, c[2]], log);
       }
       for (const [i, c] of centers.entries()) {
-        const rr = r * (i === 0 ? 0.9 : 0.6 + r0(40 + i) * 0.3), ry = Math.max(1.5, rr * flat);
+        const rr = r * (i === 0 ? 0.85 : 0.55 + r0(40 + i) * 0.25), ry = Math.max(1.4, rr * flat);
         for (let dx = -Math.ceil(rr); dx <= Math.ceil(rr); dx++) for (let dy = -Math.ceil(ry); dy <= Math.ceil(ry); dy++) for (let dz = -Math.ceil(rr); dz <= Math.ceil(rr); dz++) {
           const d = (dx / (rr + 0.4)) ** 2 + (dy / (ry + 0.4)) ** 2 + (dz / (rr + 0.4)) ** 2;
           if (d > 1 || (d > 0.55 && this.rand(c[0] + dx, c[1] + dy, c[2] + dz) < 0.4)) continue;

@@ -1,6 +1,6 @@
 # VoxelCraft DSL 参考
 
-脚本是普通 JS（同步执行），全局可用 `b`（或 `const b = build()`），以及 `range / mix / noise / rand` 这几个函数（等同于 `b.range` 等）。无 import，无文件/网络访问。
+脚本是普通 JS（同步执行），全局可用 `b`（或 `const b = build()`），以及 `range / mix / noise / fbm / smoothstep / lerp / clamp / rand / log / groundY` 这几个函数（等同于 `b.range` 等）。无 import，无文件/网络访问。
 **坐标**：`[x,y,z]`，+x=东，+z=南，+y=上。**矩形**：`[[x1,z1],[x2,z2]]`，两端都包含。一格默认 0.5 m。
 **方块**：原版 1.21 id，可带属性：`"spruce_stairs[facing=east,half=top]"`。也可传函数 `(x,y,z)=>"stone"|null` 按位置选材质。
 
@@ -20,6 +20,8 @@
 | `range(a, c, step=1)` | 含两端的等差数组：`range(0,12,4)` → `[0,4,8,12]` |
 | `mix({cobblestone:3, mossy_cobblestone:1})` | 返回按权重混搭的方块函数（按坐标确定，可复现） |
 | `noise(x, z, scale=16, seed=0)` | 平滑噪声 [0,1) |
+| `fbm(x, z, scale=24, octaves=4, seed=0)` | 分形噪声 [0,1)，多个倍频叠加，比 noise 更自然，适合地形起伏 |
+| `smoothstep(a, b, x)` / `lerp(a, b, t)` / `clamp(v, lo, hi)` | 塑形用的数学工具：smoothstep 在 x 从 a 到 b 时由 0 平滑过渡到 1 |
 | `rand(x,y,z)` | 确定性随机 [0,1) |
 | `log(...)` | 输出调试信息（出现在 voxel_build 结果的 logs 里） |
 
@@ -101,6 +103,7 @@ b.repeat(5, [6,0,0], (b, i) => { ... })                            // 重复 5 �
 
 ### `terrain({rect, height, surface?, sub?, subDepth?, core?, bottom?, auto?, rock?, scree?})`
 每列从 bottom 填到 `height(x,z)`（可以是常数或函数，结果四舍五入）。放置的方块会标记为地形，分析时与建筑分开统计。
+- 内部的列只填到表面以下几格（`shell`，默认 4），看不见的地下不填，以节省方块；边缘列始终填满，保证剖面完整。
 - **默认按坡度自动选材质**（不传 surface 时开启）：与邻列高差 ≤1 用草地，约 2 用土石混杂（`scree`），≥3 为裸露岩石（`rock`，整列岩心外露，崖面自然）。`rock`/`scree` 可以用 `mix()` 自定义。
 - 传 `surface` 时关闭自动：表层 `surface`，其下 `subDepth` 格为 `sub`（默认 dirt），再往下为 `core`（默认 stone）。
 提示：陡坡、悬崖用函数表达，例如 `height:(x,z)=> z<20 ? 30 : 30 - (z-20)*1.2`，再加上 `noise` 做起伏。想要崖面，局部坡度需 ≥ 3 格/格。
@@ -125,5 +128,5 @@ b.repeat(5, [6,0,0], (b, i) => { ... })                            // 重复 5 �
 木：`{oak,spruce,birch,dark_oak,cherry,mangrove,acacia,jungle,bamboo}_{planks,log,wood,stairs,slab,fence,fence_gate,trapdoor,door}`、`stripped_*_log`
 石：`stone, cobblestone, mossy_cobblestone, stone_bricks, mossy_stone_bricks, cracked_stone_bricks, smooth_stone, andesite, polished_andesite, deepslate_tiles, deepslate_bricks, tuff_bricks, mud_bricks, bricks, sandstone`
 屋面：`dark_oak / spruce / deepslate_tile / stone_brick / mud_brick / blackstone` 各自的 stairs、slab
-装饰：`white_concrete, white_terracotta, terracotta, *_wool, *_carpet, glass, glass_pane, lantern, chain, iron_bars, bamboo_mosaic`
+装饰：`white_concrete, white_terracotta, terracotta, *_wool, *_carpet, glass, glass_pane, lantern, iron_chain（1.21.9 起 chain 改名为 iron_chain）, iron_bars, bamboo_mosaic`
 自然：`grass_block, dirt, coarse_dirt, podzol, rooted_dirt, gravel, moss_block, stone, water, *_leaves, short_grass, fern`
