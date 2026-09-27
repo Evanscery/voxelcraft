@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { Dsl } from "../src/dsl/index.js";
+import { analyze } from "../src/analyze/checks.js";
+import { VoxelWorld } from "../src/core/world.js";
+import { parseState } from "../src/core/state.js";
+
+const mk = () => new Dsl({ isKnown: () => true, suggest: () => [] });
+const at = (b: Dsl, x: number, y: number, z: number) => { const s = b.world.get(x, y, z); return s ? `${s.name}${JSON.stringify(s.props)}` : null; };
+
+describe("方块状态与变换", () => {
+  it("旋转 90° 时楼梯朝向随之旋转（东→南）", () => {
+    const b = mk();
+    b.with({ rotate: 90 }, b => b.set([1, 0, 0], "oak_stairs", { facing: "east" }));
+    expect(b.world.get(0, 0, 1)?.props.facing).toBe("south");
+  });
+  it("x 镜像：east↔west，门铰链左右互换", () => {
+    const b = mk();
+    b.symmetric({ axis: "x", center: 5 }, b => { b.set([2, 0, 0], "oak_stairs", { facing: "east" }); b.set([2, 1, 0], "oak_door", { facing: "north", hinge: "left" }); });
+    expect(b.world.get(8, 0, 0)?.props.facing).toBe("west");
+    expect(b.world.get(8, 1, 0)?.props.hinge).toBe("right");
+  });
+  it("原木轴向在 90° 旋转下 x↔z", () => {
+    const b = mk();
+    b.with({ rotate: 90 }, b => b.set([0, 0, 0], "oak_log", { axis: "x" }));
+    expect(b.world.get(0, 0, 0)?.props.axis).toBe("z");
+  });
+  it("finalize 计算楼梯外角形状（与 MC 规则一致）", () => {
+    const b = mk();
+    b.set([0, 0, 0], "oak_stairs", { facing: "north" });
+    b.set([0, 0, -1], "oak_stairs", { facing: "west" }); // 背后是朝西的楼梯 → outer_left
+    b.world.finalize();
+    expect(b.world.get(0, 0, 0)?.props.shape).toBe("outer_left");
+  });
+  it("栅栏与相邻栅栏/实心方块连接", () => {
+    const b = mk();
+    b.set([0, 0, 0], "oak_fence"); b.set([1, 0, 0], "oak_fence"); b.set([0, 0, 1], "stone");
+    b.world.finalize();
+    const p = b.world.get(0, 0, 0)!.props;
+    expect([p.east, p.south, p.west, p.north]).toEqual(["true", "true", "false", "false"]);
+  });
+});
+
+describe("模型序列化", () => {
+  it("toModel/fromModel 往返一致", () => {
+    const b = mk();
+    b.fill([-3, -2, -1], [4, 5, 6], "stone"); b.set([0, 10, 0], "oak_stairs[facing=east,half=top]");
+    const w = VoxelWorld.fromModel(JSON.parse(JSON.stringify(b.world.toModel())));
+    expect(w.size).toBe(b.world.size);
+    expect(w.get(0, 10, 0)).toEqual(parseState("oak_stairs[facing=east,half=top]"));
+  });
+});
+
+describe("屋顶", () => {
+  for (const type of ["gable", "hip", "irimoya"] as const) {
+    it(`${type}：关于中心对称、无悬空、不同屋脊方向结果互为转置`, () => {
+      const bx = mk();
+      bx.fill([0, 0, 0], [12, 0, 8], "stone");
+      bx.roof({ rect: [[0, 0], [12, 8]], y: 1, type, ridge: "x", pitch: 0.8, material: "oak" });
+      const bz = mk();
+      bz.fill([0, 0, 0], [8, 0, 12], "stone");
+      bz.roof({ rect: [[0, 0], [8, 12]], y: 1, type, ridge: "z", pitch: 0.8, material: "oak" });
+      expect(analyze(bx).floating.blocks).toBe(0);
+      expect(analyze(bx).symmetry.x).toBe(1);
+      expect(analyze(bx).symmetry.z).toBe(1);
+      // 转置后方块名应完全一致
+      for (const [k] of bx.world.blocks) {
+        const z = (k % 4096) - 2048, y = (Math.floor(k / 4096) % 4096) - 2048, x = Math.floor(k / 4096 / 4096) - 2048;
+        expect(bz.world.get(z, y, x)?.name).toBe(bx.world.get(x, y, z)?.name);
+      }
+    });
+  }
+  it("双坡：山墙封住墙顶与屋面之间", () => {
+    const b = mk();
+    b.room({ rect: [[0, 0], [8, 6]], y: 1, height: 3, wall: "stone" });
+    b.roof({ rect: [[0, 0], [8, 6]], y: 4, type: "gable", ridge: "x", pitch: 1, material: "oak", gableBlock: "white_wool" });
+    expect(b.world.get(0, 4, 3)?.name).toBe("white_wool");
+  });
+});
+
+describe("结构与地形", () => {
+  it("bottom:'ground' 的柱子落到坡地并被判定为落地", () => {
+    const b = mk();
+    b.terrain({ rect: [[0, 0], [10, 10]], height: (_x, z) => 10 - z });
+    const ps = b.pillarGrid({ xs: [2, 8], zs: [2, 8], top: 15 });
+    expect(ps.map(p => p.bottom).sort()).toEqual([2, 2, 8, 8]);
+    expect(analyze(b).pillars.ungrounded).toBe(0);
+  });
+  it("tieBeams 只连接该高度存在的柱子", () => {
+    const b = mk();
+    b.terrain({ rect: [[0, 0], [10, 10]], height: (x) => (x < 5 ? 8 : 2) });
+    const ps = b.pillarGrid({ xs: [2, 5, 8], zs: [3], top: 12, block: "oak_log" });
+    b.tieBeams({ pillars: ps, levels: [5], block: "oak_planks", dirs: ["x"] });
+    expect(b.world.get(3, 5, 3)?.name).not.toBe("oak_planks"); // x=2 的柱子在 y=5 还埋在地里，贯不应连过去
+    expect(b.world.get(6, 5, 3)?.name).toBe("oak_planks");
+  });
+  it("未知方块给出行号和候选", () => {
+    const b = new Dsl({ isKnown: n => n !== "hiwada", suggest: () => ["spruce_planks"] });
+    b.set([0, 0, 0], "hiwada");
+    expect(b.issues[0].message).toContain("spruce_planks");
+  });
+});
