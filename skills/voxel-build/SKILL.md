@@ -17,16 +17,29 @@ description: 用 VoxelCraft DSL 生成体素 / Minecraft 建筑并通过多视�
    - 该建筑最有辨识度的 3 个特征，它们是评判成败的标准。
 2. `voxel_start({name, prompt})`，得到 `run_id` 和 `script_path`。
 3. 用 Write 把完整脚本写到 `script_path`，然后调用 `voxel_build({run_id, script_path})`。
-4. **看图 + 看诊断**，写出本轮评审：
-   - 与设计说明对照：轮廓/比例对不对？3 个关键特征是否清晰可辨？
-   - 诊断：`issues`（未知方块、非法属性）、`floating`（悬空块）、`pillars.ungrounded`（柱子没落地）必须清零。
-   - 列出**最多 3 条**本轮要改的点，按影响排序。
+4. **看图 + 看诊断**，按下面的「质量清单」逐项写出本轮评审，并给出严格自评分（见评分尺度）：
+   - 诊断里的 `issues`、`floating`、`pillars.ungrounded` 必须清零。
+   - 列出**最多 3 条**本轮要改的点，按对整体观感的影响排序。优先改轮廓和比例，其次是结构，最后是细节。
+   - 每轮至少用一次 `voxel_render` 看细节（换角度的 beauty 图，或关键部位的 single 大图），四视图太小，看不出细节问题。
 5. 用 **Edit** 修改脚本（不要整份重写），再 `voxel_build`。重复第 4–5 步。
-6. 满足以下任一条件时，调用 `voxel_finish({run_id, summary, self_score})`：
-   - 关键特征都到位、诊断干净；
-   - 返回 `remaining: 0`、`stagnant: true`，或提示「预算已用尽」；
-   - 连续两轮改进不明显。
-   **不追求完美，预算是硬上限**：被拒绝后不要反复重试 build，直接 finish。
+6. **何时 finish**：
+   - 只有当清单全部通过、且严格自评 ≥ 9 时，才允许提前 finish；否则一直用到预算用完。
+   - 返回 `remaining: 0`、`stagnant: true` 或「预算已用尽」时立即 finish，不要反复重试。
+
+## 质量清单（每轮对照）
+
+1. **轮廓与比例**：远看剪影是否一眼可辨？主次体量关系、高宽比是否与需求（或实物）一致？
+2. **结构逻辑**：荷载路径清楚（柱、梁、托架、基座），没有悬空，承重构件与地形交接合理。
+3. **层次与进深**：墙面退在柱/梁后面，屋檐有厚度和阴影（`fascia`、`corbels`、`overhang`），立面不是一张平板。
+4. **材质与色彩**：3–6 种主材，明暗对比清楚，有点缀色；大面积表面加入少量同色系变化（`mix`），但不要花哨成噪点。
+5. **人尺度细节**：栏杆（加 `cap` 做扶手，远看才看得见）、门窗、灯笼、台阶、檐下细节。
+6. **地形与环境**：坡度有变化、自然过渡（自动材质），有岩石露头；植被成簇、疏密有致（用 `forest`），不要排成行，也不要挡住主体。
+
+## 评分尺度（自评要严格）
+
+- 6 分：可辨认但明显业余（形体对，但平板、缺细节、有瑕疵）。
+- 8 分：熟练的 Minecraft 建筑师水平（层次丰富，细节到位，没有明显问题）。
+- 10 分：专业作品级。
 
 `voxel_render` 用于看清细节，每轮最多 3 次，常用：
 - `{views:["iso"]}`：单张大透视图
@@ -56,7 +69,14 @@ b.tree({ at:[4,32], kind:"oak" });
 ```
 
 核心：`set / fill / clear / replace / line / cylinder / ellipsoid / with / symmetric / repeat / range / mix / noise / groundY / get / log`
-构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / roof / foundation / terrain / tree`
+构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / corbels / roof / foundation / terrain / tree / forest`
+
+## 构件技巧
+
+- 细的横向构件（贯、檩、栏杆扶手）用 `_slab` 更通透；粗的承重构件用 `_log` / `stripped_*_log`，也可以用 size:2 的粗柱。
+- 格构不宜过密，否则远看像实心木箱。层距一般 4–6 格，并确认透过格构能看见后面的柱子。
+- 屋檐三件套：`overhang` 深出檐 + `fascia` 檐口线 + 墙顶下方的 `corbels`。
+- 地形先用函数塑形（平台 + 陡坡 + 坡脚），默认的自动材质会处理草、土、岩的过渡，植被用 `forest` 撒。
 
 ## 常见坑
 

@@ -24,6 +24,8 @@ export class SceneBuilder {
   sun!: THREE.DirectionalLight;
   min = new THREE.Vector3(); max = new THREE.Vector3(); center = new THREE.Vector3(); size = new THREE.Vector3();
   radius = 1;
+  /** 抽样的顶点坐标（透视取景用：按真实几何而不是包围盒取景） */
+  samples: THREE.Vector3[] = [];
 
   async load(p: Payload, section?: Section) {
     const xyz = new Int16Array(b64ToBytes(p.xyz).buffer), pal = new Uint16Array(b64ToBytes(p.pal).buffer);
@@ -43,6 +45,8 @@ export class SceneBuilder {
     for (const layer of ["opaque", "cutout", "translucent"] as const) {
       const g = geometry(m[layer]);
       if (!g) continue;
+      const pos = m[layer].position, stride = Math.max(1, Math.floor(pos.length / 3 / 4000)) * 3;
+      for (let i = 0; i < pos.length; i += stride) this.samples.push(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]));
       const me = new THREE.Mesh(g, mats[layer]);
       me.castShadow = layer !== "translucent"; me.receiveShadow = true;
       if (layer === "translucent") me.renderOrder = 2;
@@ -117,14 +121,18 @@ function viewCamera(sb: SceneBuilder, v: View, aspect = 1, yaw?: number, pitch?:
   const dir = new THREE.Vector3(Math.sin(yw) * Math.cos(pt), Math.sin(pt), Math.cos(yw) * Math.cos(pt));
   // 按包围盒 8 个角点的投影迭代收紧距离，让模型填满画面
   let dist = sb.radius * 4;
-  for (let i = 0; i < 6; i++) {
-    cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
-    let ext = 0;
-    for (let k = 0; k < 8; k++) {
-      const p = new THREE.Vector3(k & 1 ? sb.max.x : sb.min.x, k & 2 ? sb.max.y : sb.min.y, k & 4 ? sb.max.z : sb.min.z).project(cam);
-      ext = Math.max(ext, Math.abs(p.x), Math.abs(p.y));
-    }
-    dist *= 0.35 + 0.65 * (ext / 0.92);
+  const target = c.clone();
+  for (let i = 0; i < 8; i++) {
+    cam.position.copy(target).addScaledVector(dir, dist); cam.lookAt(target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    // 同时把画面中心移到几何投影的中心
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const pts = sb.samples.length ? sb.samples : [sb.min, sb.max];
+    for (const q of pts) { const p = q.clone().project(cam); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    const ext = Math.max((x1 - x0) / 2, (y1 - y0) / 2);
+    const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+    const halfH = Math.tan((cam.fov * Math.PI) / 360) * dist, halfW = halfH * aspect;
+    target.addScaledVector(right, ((x0 + x1) / 2) * halfW).addScaledVector(up, ((y0 + y1) / 2) * halfH);
+    dist *= 0.35 + 0.65 * (ext / 0.9);
   }
   return { cam, title: v === "iso_nw" ? "PERSPECTIVE (from north-west)" : "PERSPECTIVE (from south-east)" };
 }

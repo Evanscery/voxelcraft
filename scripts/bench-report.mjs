@@ -23,7 +23,9 @@ for (const line of (read(join(out, "transcript.jsonl")) ?? "").split("\n")) {
 let result = null, auto = null;
 if (run) {
   result = JSON.parse(read(join(run, "result.json")) ?? "null");
-  const iters = readdirSync(run).filter(d => /^iter-\d+$/.test(d)).sort((a, b) => +a.slice(5) - +b.slice(5));
+  // 只看成功的迭代（有 sheet.jpg 的目录），按迭代号排序
+  const iters = readdirSync(run).filter(d => /^iter-\d+/.test(d) && existsSync(join(run, d, "sheet.jpg")))
+    .sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5)));
   const last = iters.length ? JSON.parse(read(join(run, iters[iters.length - 1], "build.json")) ?? "null") : null;
   if (last) {
     const a = last.analysis;

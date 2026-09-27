@@ -2,7 +2,7 @@
 // 每个 run 的状态落盘在 <runsRoot>/<run_id>/run.json；迭代预算、失败次数、墙钟、停滞检测都在服务端强制执行。
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 import { VoxelWorld, type ModelData } from "./core/world.js";
@@ -99,17 +99,22 @@ server.registerTool("voxel_build", {
   const src = script ?? (script_path && existsSync(script_path) ? readFileSync(script_path, "utf8") : null);
   if (!src) return fail("需要 script 或存在的 script_path");
 
-  const iterNo = s.iteration + 1, attempt = `iter-${iterNo}` + (s.failures ? `-try${s.failures}` : "");
-  const dir = join(runDir(run_id), attempt);
+  // 先在临时目录执行；成功记为 iter-N，失败记为 iter-N-failK，便于复盘
+  const iterNo = s.iteration + 1;
+  const dir = join(runDir(run_id), `iter-${iterNo}-pending`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "script.js"), src);
   const r = await runScript(join(dir, "script.js"), dir);
   if (!r.ok || r.report.fatal) {
     s.failures++; save(s);
+    renameSync(dir, join(runDir(run_id), `iter-${iterNo}-fail${s.failures}`));
     const f = r.ok ? r.report.fatal : { message: r.error };
     return fail(compact({ error: "脚本执行失败（不消耗迭代预算，但计入失败次数）", ...f, issues: r.report?.issues?.slice(0, 10), failures: `${s.failures}/${LIMITS.maxFailures}` }));
   }
-  const model: ModelData = JSON.parse(readFileSync(join(dir, "model.json"), "utf8"));
+  const okDir = join(runDir(run_id), `iter-${iterNo}`);
+  rmSync(okDir, { recursive: true, force: true });
+  renameSync(dir, okDir);
+  const model: ModelData = JSON.parse(readFileSync(join(okDir, "model.json"), "utf8"));
   const prev: ModelData | null = s.lastModel && existsSync(s.lastModel) ? JSON.parse(readFileSync(s.lastModel, "utf8")) : null;
   const diff = diffModels(prev, model);
   const ratio = model.count ? (diff.added + diff.removed + diff.changed) / model.count : 0;
@@ -117,7 +122,7 @@ server.registerTool("voxel_build", {
   const issueCount = r.report.issues.length + (a.floating.blocks ? 1 : 0) + (a.pillars.ungrounded ? 1 : 0);
   const last = s.history[s.history.length - 1];
   s.stagnantStreak = last && ratio < 0.005 && issueCount >= last.issues ? s.stagnantStreak + 1 : 0;
-  s.iteration = iterNo; s.rendersThisIter = 0; s.lastModel = join(dir, "model.json");
+  s.iteration = iterNo; s.rendersThisIter = 0; s.lastModel = join(okDir, "model.json");
   s.history.push({ iter: iterNo, blocks: model.count, issues: issueCount, changed: diff.added + diff.removed + diff.changed, ratio: Math.round(ratio * 1000) / 1000 });
   save(s);
 
@@ -143,7 +148,7 @@ server.registerTool("voxel_build", {
   if (doRender !== false) {
     try {
       const img = await render(model, { kind: "sheet", title: `${s.name}  iter ${s.iteration}/${s.maxIterations}  ${model.count} blocks` });
-      writeFileSync(join(dir, "sheet.jpg"), img);
+      writeFileSync(join(okDir, "sheet.jpg"), img);
       content.push(image(img));
     }
     catch (e: any) { content.push(text(`渲染失败: ${e.message}`)); }

@@ -187,6 +187,29 @@ export class Dsl extends Builder {
     }
   }
 
+  /**
+   * 斗栱/挑檐托架：沿矩形外周、从墙线向外逐层挑出倒置楼梯，承托屋檐。
+   * depth=挑出层数；every=每隔几格一组（1 为连续的叠涩檐口）；y=最下一层高度。
+   */
+  corbels(o: { rect: Rect; y: number; block: string; depth?: number; every?: number }) {
+    const [[x1, z1], [x2, z2]] = norm(o.rect), depth = o.depth ?? 2, every = Math.max(1, o.every ?? 1);
+    const sides: { dir: Dir; pts: V2[] }[] = [
+      { dir: "north", pts: this.range(x1, x2).map(x => [x, z1] as V2) }, { dir: "south", pts: this.range(x1, x2).map(x => [x, z2] as V2) },
+      { dir: "west", pts: this.range(z1, z2).map(z => [x1, z] as V2) }, { dir: "east", pts: this.range(z1, z2).map(z => [x2, z] as V2) },
+    ];
+    for (const { dir, pts } of sides) {
+      const [dx, dz] = DIR_VEC[dir];
+      pts.forEach(([x, z], i) => {
+        if (i % every !== 0 && i !== pts.length - 1) return;
+        for (let d = 1; d <= depth; d++) {
+          // 第 d 层挑出 d 格、升高 d-1 格；楼梯倒置、背面朝外，下沿形成阶梯状托架
+          this.set([x + dx * d, o.y + d - 1, z + dz * d], o.block, { facing: OPPOSITE[dir], half: "top" });
+          for (let k = 1; k < d; k++) this.set([x + dx * k, o.y + d - 1, z + dz * k], o.block, { facing: OPPOSITE[dir], half: "top" });
+        }
+      });
+    }
+  }
+
   /** 屋顶（gable 双坡 / hip 四坡 / irimoya 入母屋 / shed 单坡 / pyramid / flat），详见 dsl-reference.md */
   roof(o: RoofOptions) { return buildRoof(this, o); }
 
@@ -204,10 +227,18 @@ export class Dsl extends Builder {
    * 地形：每列从 bottom 填到 height(x,z)。表层 surface，其下 subDepth 格 sub，再往下 core。
    * height 可以是常数或函数；可配合 b.noise() 做自然起伏。
    */
-  terrain(o: { rect: Rect; height: number | ((x: number, z: number) => number); surface?: string; sub?: string; subDepth?: number; core?: string; bottom?: number }) {
+  terrain(o: {
+    rect: Rect; height: number | ((x: number, z: number) => number); surface?: BlockArg; sub?: string; subDepth?: number; core?: string; bottom?: number;
+    /** 坡度自适应（默认开启，指定 surface 时关闭）：缓坡草地、中坡土石混杂、陡坡/崖面露出岩石 */
+    auto?: boolean; rock?: BlockArg; scree?: BlockArg;
+  }) {
     const [[x1, z1], [x2, z2]] = norm(o.rect);
     const hf = typeof o.height === "number" ? () => o.height as number : o.height;
+    const auto = o.auto ?? o.surface === undefined;
     const surface = o.surface ?? "grass_block", sub = o.sub ?? "dirt", core = o.core ?? "stone", sd = o.subDepth ?? 3;
+    const rock = o.rock ?? this.mix({ stone: 5, andesite: 3, cobblestone: 1, tuff: 1 });
+    const scree = o.scree ?? this.mix({ coarse_dirt: 3, grass_block: 3, rooted_dirt: 1, gravel: 1 });
+    const H = (x: number, z: number) => Math.round(hf(x, z));
     let bottom = o.bottom;
     if (bottom === undefined) {
       let mn = Infinity;
@@ -216,46 +247,121 @@ export class Dsl extends Builder {
     }
     this.asTerrain(() => {
       for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) {
-        const h = Math.round(hf(x, z));
-        for (let y = bottom!; y <= h; y++) this.set([x, y, z], y === h ? surface : y >= h - sd ? sub : core);
+        const h = H(x, z);
+        if (!auto) { for (let y = bottom!; y <= h; y++) this.set([x, y, z], y === h ? surface : y >= h - sd ? sub : core); continue; }
+        // 该列与四邻的最大高差决定地表：≤1 草地，2 土石混杂，≥3 岩石（整列岩心外露，崖面才自然）
+        let slope = 0;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, nz = z + dz;
+          if (nx < x1 || nx > x2 || nz < z1 || nz > z2) continue;
+          slope = Math.max(slope, h - H(nx, nz));
+        }
+        const wob = this.noise(x, z, 5, 3) * 1.2;
+        const top = slope + wob >= 3 ? rock : slope + wob >= 1.8 ? scree : surface;
+        const soil = slope + wob >= 3 ? 0 : slope >= 2 ? 1 : sd;
+        for (let y = bottom!; y <= h; y++) this.set([x, y, z], y === h ? top : y >= h - soil ? sub : slope >= 2 ? rock : core);
       }
     });
   }
 
-  /** 在地面上种树。kind: oak/spruce/birch/cherry/dark_oak/pine */
-  tree(o: { at: V2; kind?: "oak" | "spruce" | "birch" | "cherry" | "dark_oak" | "pine"; height?: number; radius?: number }) {
+  /**
+   * 在地面上种树。kind: oak/spruce/pine/birch/cherry/dark_oak/maple。
+   * 默认高度与冠幅按位置随机浮动；树冠由多个错位的团块组成，外沿稀疏。
+   */
+  tree(o: { at: V2; kind?: "oak" | "spruce" | "pine" | "birch" | "cherry" | "dark_oak" | "maple"; height?: number; radius?: number }) {
     const kind = o.kind ?? "oak", [x, z] = o.at;
     const g = this.groundY(x, z);
     if (g === null) { this.issue("no_ground", `tree at [${x},${z}] 下方没有地面`); return; }
-    const logKind = kind === "pine" ? "spruce" : kind;
-    const log = `${logKind}_log`, leaves = `${logKind}_leaves`;
-    const h = o.height ?? (kind === "spruce" || kind === "pine" ? 9 : 6), r = o.radius ?? (kind === "spruce" || kind === "pine" ? 3 : 3);
-    const base = g + 1, rnd = (a: number, b2: number, c: number) => this.rand(a, b2, c);
+    const r0 = (i: number) => this.rand(x * 7 + i, g, z * 13 - i);
+    const conifer = kind === "spruce" || kind === "pine";
+    const woodKind = kind === "pine" ? "spruce" : kind === "maple" ? "oak" : kind;
+    const log = `${woodKind}_log`;
+    const leaves = kind === "maple" ? this.mix({ nether_wart_block: 3, oak_leaves: 1 }) : `${woodKind === "cherry" ? "cherry" : kind === "pine" ? "spruce" : woodKind}_leaves`;
+    const h = o.height ?? Math.round((conifer ? 9 : kind === "cherry" ? 6 : 7) * (0.8 + r0(1) * 0.45));
+    const r = o.radius ?? Math.round((conifer ? 3 : kind === "cherry" ? 4 : 3) * (0.8 + r0(2) * 0.45));
+    const base = g + 1;
+    const placed: V3[] = [];
+    const leaf = (p: V3) => { if (this.isEmpty(p)) { this.set(p, leaves); placed.push(p); } };
+    // 去掉随机稀疏后与树冠断开的孤立叶子
+    const prune = () => {
+      for (const p of placed) {
+        const lonely = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]].every(([a, c, d]) => this.isEmpty([p[0] + a, p[1] + c, p[2] + d]));
+        if (lonely) this.set(p, null);
+      }
+    };
     this.asTerrain(() => {
-      if (kind === "spruce" || kind === "pine") {
+      if (conifer) {
         for (let y = 0; y < h; y++) {
-          const layer = h - y, rr = kind === "pine" ? (y > h * 0.55 ? Math.max(1, Math.round((layer / (h * 0.45)) * r)) : 0) : Math.max(0, Math.round((layer / h) * r + (y % 2 ? -0.5 : 0)));
+          const layer = h - y;
+          const rr = kind === "pine" ? (y > h * 0.55 ? Math.max(1, Math.round((layer / (h * 0.45)) * r)) : 0) : Math.max(0, Math.round((layer / h) * r + (y % 2 ? -0.6 : 0.2)));
           if (y >= 2 && rr > 0) for (let dx = -rr; dx <= rr; dx++) for (let dz = -rr; dz <= rr; dz++) {
-            if (Math.abs(dx) + Math.abs(dz) > rr + 0.5) continue;
-            if (this.isEmpty([x + dx, base + y, z + dz])) this.set([x + dx, base + y, z + dz], leaves);
+            const d = Math.abs(dx) + Math.abs(dz);
+            if (d > rr + 0.5 || (d >= rr && this.rand(x + dx, base + y, z + dz) < 0.35)) continue;
+            leaf([x + dx, base + y, z + dz]);
           }
           this.set([x, base + y, z], log, { axis: "y" });
         }
-        this.set([x, base + h, z], leaves);
+        leaf([x, base + h, z]);
+        prune();
         return;
       }
-      for (let y = 0; y < h; y++) this.set([x, base + y, z], log, { axis: "y" });
-      const cy = base + h - 1, ry = kind === "cherry" ? Math.max(2, r - 1) : r - 1;
-      for (let dx = -r - 1; dx <= r + 1; dx++) for (let dy = -ry; dy <= ry + 1; dy++) for (let dz = -r - 1; dz <= r + 1; dz++) {
-        const d = (dx / (r + 0.5)) ** 2 + (dy / (ry + 0.8)) ** 2 + (dz / (r + 0.5)) ** 2;
-        if (d > 1 || (d > 0.7 && rnd(x + dx, cy + dy, z + dz) < 0.45)) continue;
-        if (this.isEmpty([x + dx, cy + dy, z + dz])) this.set([x + dx, cy + dy, z + dz], leaves);
+      // 主干（樱花、枫树略微倾斜），顶部分出 2–4 个团块
+      const lean: V2 = kind === "cherry" || kind === "maple" ? [Math.round((r0(3) - 0.5) * 2), Math.round((r0(4) - 0.5) * 2)] : [0, 0];
+      let tx = x, tz = z;
+      for (let y = 0; y < h; y++) {
+        if (y === Math.floor(h * 0.6) && (lean[0] || lean[1])) {
+          // 先横移 x 再横移 z，保证原木面接触（斜向错位会被判为悬空）
+          if (lean[0]) { tx += lean[0]; this.set([tx, base + y - 1, tz], log, { axis: "x" }); }
+          if (lean[1]) { tz += lean[1]; this.set([tx, base + y - 1, tz], log, { axis: "z" }); }
+        }
+        this.set([tx, base + y, tz], log, { axis: "y" });
       }
-      if (kind === "cherry" || kind === "dark_oak") for (const d of ["north", "east", "south", "west"] as Dir[]) {
-        const [dx, dz] = DIR_VEC[d];
-        this.beam([x, cy - 1, z], [x + dx * 2, cy - 1, z + dz * 2], log);
+      const top: V3 = [tx, base + h - 1, tz];
+      const blobs = 2 + Math.floor(r0(5) * 3);
+      const flat = kind === "cherry" ? 0.55 : kind === "birch" ? 1.1 : 0.8;
+      const centers: V3[] = [[top[0], top[1] + 1, top[2]]];
+      for (let i = 0; i < blobs; i++) {
+        const a = r0(10 + i) * Math.PI * 2, d = r * (0.45 + r0(20 + i) * 0.35);
+        const c: V3 = [Math.round(top[0] + Math.cos(a) * d), top[1] + Math.round((r0(30 + i) - 0.3) * 2), Math.round(top[2] + Math.sin(a) * d)];
+        centers.push(c);
+        this.beam([top[0], top[1] - 1, top[2]], [c[0], c[1] - 1, c[2]], log);
       }
+      for (const [i, c] of centers.entries()) {
+        const rr = r * (i === 0 ? 0.9 : 0.6 + r0(40 + i) * 0.3), ry = Math.max(1.5, rr * flat);
+        for (let dx = -Math.ceil(rr); dx <= Math.ceil(rr); dx++) for (let dy = -Math.ceil(ry); dy <= Math.ceil(ry); dy++) for (let dz = -Math.ceil(rr); dz <= Math.ceil(rr); dz++) {
+          const d = (dx / (rr + 0.4)) ** 2 + (dy / (ry + 0.4)) ** 2 + (dz / (rr + 0.4)) ** 2;
+          if (d > 1 || (d > 0.55 && this.rand(c[0] + dx, c[1] + dy, c[2] + dz) < 0.4)) continue;
+          leaf([c[0] + dx, c[1] + dy, c[2] + dz]);
+        }
+      }
+      // 樱花/枫树的下垂枝
+      if (kind === "cherry" || kind === "maple") for (const c of centers.slice(1)) {
+        // 从团块中心所在列一直向下，保证与树冠相连
+        const drop = 1 + Math.floor(r0(c[0] + c[2]) * 2), dx = Math.round(r * 0.5);
+        for (let y = c[1]; y >= c[1] - Math.ceil(r * flat) - drop; y--) leaf([c[0] + dx, y, c[2]]);
+      }
+      prune();
     });
+  }
+
+  /**
+   * 在区域内自然地散布树木：按最小间距随机撒点，避开 avoid 矩形，树种按权重混合。
+   * 返回种下的位置。
+   */
+  forest(o: { rect: Rect; count: number; kinds?: Record<string, number>; minDist?: number; avoid?: Rect[]; seed?: number }) {
+    const [[x1, z1], [x2, z2]] = norm(o.rect), minD = o.minDist ?? 5, seed = o.seed ?? 0;
+    const kinds = Object.entries(o.kinds ?? { oak: 1 }), total = kinds.reduce((a, k) => a + k[1], 0);
+    const out: V2[] = [];
+    for (let i = 0; i < o.count * 30 && out.length < o.count; i++) {
+      const x = Math.round(x1 + this.rand(i, seed, 1) * (x2 - x1)), z = Math.round(z1 + this.rand(i, seed, 2) * (z2 - z1));
+      if (o.avoid?.some(r => { const [[a, c], [bb, d]] = norm(r); return x >= a - 2 && x <= bb + 2 && z >= c - 2 && z <= d + 2; })) continue;
+      if (out.some(p => Math.hypot(p[0] - x, p[1] - z) < minD)) continue;
+      let pick = this.rand(i, seed, 3) * total, kind = kinds[0][0];
+      for (const [k, w] of kinds) { if ((pick -= w) < 0) { kind = k; break; } }
+      out.push([x, z]);
+      this.tree({ at: [x, z], kind: kind as any });
+    }
+    return out;
   }
 
   /** 方向工具：把 (dx,dz) 转为 north/east/south/west */

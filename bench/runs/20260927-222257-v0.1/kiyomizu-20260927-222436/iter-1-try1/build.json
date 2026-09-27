@@ -1,0 +1,109 @@
+{
+ "fatal": null,
+ "issues": [],
+ "logs": [],
+ "notes": [],
+ "execMs": 785,
+ "analysis": {
+  "blockCount": 253938,
+  "terrainCount": 224415,
+  "bounds": {
+   "min": [
+    -3,
+    -1,
+    -1
+   ],
+   "max": [
+    115,
+    64,
+    100
+   ],
+   "size": [
+    119,
+    66,
+    102
+   ]
+  },
+  "building": {
+   "min": [
+    19,
+    3,
+    7
+   ],
+   "max": [
+    96,
+    64,
+    73
+   ],
+   "size": [
+    78,
+    62,
+    67
+   ],
+   "meters": "39.0m × 31.0m × 33.5m（按 1 格=0.5m）"
+  },
+  "paletteTop": [
+   [
+    "stone",
+    171066
+   ],
+   [
+    "dirt",
+    33212
+   ],
+   [
+    "dark_oak_planks",
+    9048
+   ],
+   [
+    "grass_block",
+    7738
+   ],
+   [
+    "spruce_planks",
+    5969
+   ],
+   [
+    "oak_planks",
+    3976
+   ],
+   [
+    "oak_leaves",
+    3976
+   ],
+   [
+    "dark_oak_leaves",
+    3484
+   ],
+   [
+    "stripped_oak_log",
+    3244
+   ],
+   [
+    "cherry_leaves",
+    2399
+   ],
+   [
+    "dark_oak_stairs",
+    2052
+   ],
+   [
+    "stone_bricks",
+    1740
+   ]
+  ],
+  "floating": {
+   "blocks": 0,
+   "groups": []
+  },
+  "pillars": {
+   "count": 70,
+   "ungrounded": 0,
+   "samples": []
+  },
+  "symmetry": {
+   "x": 0.98,
+   "z": 0.27
+  }
+ }
+}

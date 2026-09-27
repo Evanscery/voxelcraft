@@ -18,6 +18,8 @@ const t0 = Date.now();
 let fatal: { message: string; line?: number } | null = null;
 const context = vm.createContext({
   build: () => b, b,
+  // 常用工具也作为全局函数，省去 b. 前缀（脚本里常被直接调用）
+  range: b.range.bind(b), mix: b.mix.bind(b), noise: b.noise.bind(b), rand: b.rand.bind(b),
   console: { log: (...a: unknown[]) => b.log(...a), warn: (...a: unknown[]) => b.log(...a), error: (...a: unknown[]) => b.log(...a) },
 });
 try {

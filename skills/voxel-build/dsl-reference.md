@@ -1,6 +1,6 @@
 # VoxelCraft DSL 参考
 
-脚本是普通 JS（同步执行），全局可用 `b`（或 `const b = build()`）。无 import，无文件/网络访问。
+脚本是普通 JS（同步执行），全局可用 `b`（或 `const b = build()`），以及 `range / mix / noise / rand` 这几个函数（等同于 `b.range` 等）。无 import，无文件/网络访问。
 **坐标**：`[x,y,z]`，+x=东，+z=南，+y=上。**矩形**：`[[x1,z1],[x2,z2]]`，两端都包含。一格默认 0.5 m。
 **方块**：原版 1.21 id，可带属性：`"spruce_stairs[facing=east,half=top]"`。也可传函数 `(x,y,z)=>"stone"|null` 按位置选材质。
 
@@ -77,34 +77,45 @@ b.repeat(5, [6,0,0], (b, i) => { ... })                            // 重复 5 �
 | `ridge` | 屋脊方向 `"x"`/`"z"`，默认沿长边 |
 | `pitch` | 坡度（水平每格升高多少）：0.5≈27°、0.8≈39°、1=45° |
 | `overhang` | 出檐（格），默认 1 |
-| `curve` | 0..1，凹曲面（檐口平缓、近屋脊陡），适合东亚屋顶 |
+| `curve` | 0..1，凹曲面：坡度从檐口 `pitch×(1-0.75c)` 线性增大到屋脊 `pitch×(1+0.75c)`，总高不变。东亚屋顶常用 0.4–0.7 |
 | `cornerLift` | 翼角起翘高度（格），只作用于四角附近 |
 | `gableInset` | 仅 irimoya：山墙距墙体端部的水平距离，默认为半跨的一半 |
 | `material` | 材料族名（`"dark_oak"`、`"spruce"`、`"stone_brick"`、`"deepslate_tile"`…），会自动使用对应的 _stairs/_slab/整块；也可显式传 `{stairs, slab, full}` |
 | `gableBlock` | 山墙三角面方块，默认用材料整块 |
 | `ridgeHeight` / `ridgeBlock` | 屋脊加高层数（默认 1），最上层用 slab |
 | `thickness` | 屋面厚度，默认 1 |
+| `ridgeEnds` | 屋脊两端加高的格数（鬼瓦式收头，并向外挑出），默认 1 |
+| `fascia` | 檐口封边方块：最外一圈屋檐的底层换成它（如 `stripped_spruce_log`），做出与屋面对比的厚檐口线 |
+| `gableRecess` | 山墙退进格数，形成出际阴影；irimoya 默认 1 |
 | `rise` | 仅 shed：升高方向 |
 
 返回 `{eaveRect, ridge, peakY}`。楼梯/台阶/整块的选择和楼梯朝向都自动计算，陡处用楼梯，缓处用台阶。
+
+### `corbels({rect, y, block, depth=2, every=1})`
+斗栱 / 挑檐托架：沿矩形外周，从墙线向外逐层挑出倒置楼梯（第 d 层挑出 d 格、升高 d-1 格），承托屋檐。`every=1` 为连续的叠涩檐口，`every=3~4` 为一朵朵的托架。常放在墙顶下方 1–2 格，与屋顶的 overhang 配合使用。
 
 ### `foundation({rect, top, block})`
 每列从地面填到 top（基座、台基）。
 
 ## 地形与植被
 
-### `terrain({rect, height, surface?, sub?, subDepth?, core?, bottom?})`
-每列从 bottom 填到 `height(x,z)`（可以是常数或函数，结果四舍五入）。表层 `surface`（默认 grass_block），其下 `subDepth` 格用 `sub`（默认 dirt），再往下用 `core`（默认 stone）。放置的方块会标记为地形，分析时与建筑分开统计。
-提示：陡坡、悬崖用函数表达，例如 `height:(x,z)=> z<20 ? 30 : 30 - (z-20)*1.2`，再加上 `b.noise` 做起伏。
+### `terrain({rect, height, surface?, sub?, subDepth?, core?, bottom?, auto?, rock?, scree?})`
+每列从 bottom 填到 `height(x,z)`（可以是常数或函数，结果四舍五入）。放置的方块会标记为地形，分析时与建筑分开统计。
+- **默认按坡度自动选材质**（不传 surface 时开启）：与邻列高差 ≤1 用草地，约 2 用土石混杂（`scree`），≥3 为裸露岩石（`rock`，整列岩心外露，崖面自然）。`rock`/`scree` 可以用 `mix()` 自定义。
+- 传 `surface` 时关闭自动：表层 `surface`，其下 `subDepth` 格为 `sub`（默认 dirt），再往下为 `core`（默认 stone）。
+提示：陡坡、悬崖用函数表达，例如 `height:(x,z)=> z<20 ? 30 : 30 - (z-20)*1.2`，再加上 `noise` 做起伏。想要崖面，局部坡度需 ≥ 3 格/格。
 
 ### `tree({at:[x,z], kind?, height?, radius?})`
-在地面上种树。kind 可选 `oak` / `spruce` / `pine` / `birch` / `cherry` / `dark_oak`。
+在地面上种一棵树。kind 可选 `oak` / `spruce` / `pine` / `birch` / `cherry` / `dark_oak` / `maple`（红叶）。高度和冠幅默认按位置随机浮动；树冠由多个错位的团块组成，外沿稀疏；樱花和枫树有倾斜主干和下垂枝。
+
+### `forest({rect, count, kinds?:{oak:2, cherry:1}, minDist=5, avoid?:[rect...], seed?})`
+在区域内自然散布树木：按最小间距随机撒点，避开 `avoid` 中的矩形（例如建筑占地），树种按权重混合。返回种树的位置。比手写树坐标自然得多。
 
 ## 自动检查（voxel_build 返回）
 
 - `issues`：未知方块（附候选）、非法属性、找不到地面等，带脚本行号。
 - `floating`：没有连到最底层的悬空块组（附包围盒）。
-- `pillars.ungrounded`：柱脚下方是空的柱子。
+- `pillars.ungrounded`：柱脚下方是空的柱子。`pillars.length`：柱长分布（min/max/mean/distinct）。在坡地上，distinct 很小说明柱子没有随地形变化。
 - `building`：不含地形与树的建筑包围盒，以及按 0.5 m/格换算的尺寸。
 - `symmetry`：建筑本体关于包围盒中心的 x/z 镜像一致率。
 - `diff`：与上一轮相比新增/删除/改变的方块数。

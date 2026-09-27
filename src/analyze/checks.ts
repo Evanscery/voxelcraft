@@ -12,7 +12,7 @@ export interface Analysis {
   building: { min: V3; max: V3; size: V3; meters: string } | null;
   paletteTop: [string, number][];
   floating: { blocks: number; groups: { size: number; min: V3; max: V3 }[] };
-  pillars: { count: number; ungrounded: number; samples: V3[] };
+  pillars: { count: number; ungrounded: number; samples: V3[]; length?: { min: number; max: number; mean: number; distinct: number } };
   symmetry: { x: number; z: number };
 }
 
@@ -92,9 +92,15 @@ export function analyze(b: Builder): Analysis {
     building: bmin && bmax ? { min: bmin, max: bmax, size: size(bmin, bmax), meters: size(bmin, bmax).map(v => `${(v * 0.5).toFixed(1)}m`).join(" × ") + "（按 1 格=0.5m）" } : null,
     paletteTop: [...counts.entries()].sort((a, c) => c[1] - a[1]).slice(0, 12),
     floating,
-    pillars: { count: b.meta.pillars.length, ungrounded: ung.length, samples: ung.slice(0, 5) },
+    pillars: { count: b.meta.pillars.length, ungrounded: ung.length, samples: ung.slice(0, 5), length: lengthStats(b.meta.pillars.map(p => p.top - p.bottom + 1)) },
     symmetry: { x: sym(0), z: sym(2) },
   };
 }
 
 export function isStructural(name: string) { return blockInfo(parseState(name).name).shape !== "air"; }
+
+/** 柱长分布：坡地上的柱子应当长短不一，distinct 很小说明地形与柱网没有形成高差 */
+function lengthStats(ls: number[]) {
+  if (!ls.length) return undefined;
+  return { min: Math.min(...ls), max: Math.max(...ls), mean: Math.round(ls.reduce((a, c) => a + c, 0) / ls.length), distinct: new Set(ls).size };
+}

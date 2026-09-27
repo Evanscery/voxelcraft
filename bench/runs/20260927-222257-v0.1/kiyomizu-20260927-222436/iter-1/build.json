@@ -1,0 +1,112 @@
+{
+ "fatal": {
+  "message": "ReferenceError: range is not defined",
+  "line": 75
+ },
+ "issues": [],
+ "logs": [],
+ "notes": [],
+ "execMs": 668,
+ "analysis": {
+  "blockCount": 226923,
+  "terrainCount": 213582,
+  "bounds": {
+   "min": [
+    0,
+    -1,
+    0
+   ],
+   "max": [
+    115,
+    40,
+    100
+   ],
+   "size": [
+    116,
+    42,
+    101
+   ]
+  },
+  "building": {
+   "min": [
+    24,
+    3,
+    12
+   ],
+   "max": [
+    91,
+    40,
+    73
+   ],
+   "size": [
+    68,
+    38,
+    62
+   ],
+   "meters": "34.0m × 19.0m × 31.0m（按 1 格=0.5m）"
+  },
+  "paletteTop": [
+   [
+    "stone",
+    171066
+   ],
+   [
+    "dirt",
+    33212
+   ],
+   [
+    "grass_block",
+    7738
+   ],
+   [
+    "oak_planks",
+    3736
+   ],
+   [
+    "stripped_oak_log",
+    3495
+   ],
+   [
+    "spruce_planks",
+    2825
+   ],
+   [
+    "stone_bricks",
+    1740
+   ],
+   [
+    "white_concrete",
+    1421
+   ],
+   [
+    "coarse_dirt",
+    1012
+   ],
+   [
+    "podzol",
+    554
+   ],
+   [
+    "oak_fence",
+    58
+   ],
+   [
+    "oak_slab",
+    58
+   ]
+  ],
+  "floating": {
+   "blocks": 0,
+   "groups": []
+  },
+  "pillars": {
+   "count": 70,
+   "ungrounded": 0,
+   "samples": []
+  },
+  "symmetry": {
+   "x": 0.97,
+   "z": 0.28
+  }
+ }
+}

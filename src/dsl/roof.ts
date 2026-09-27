@@ -30,6 +30,12 @@ export interface RoofOptions {
   ridgeBlock?: string;
   /** 屋面厚度（格） */
   thickness?: number;
+  /** 屋脊两端加高的格数（鬼瓦/鸱尾式收头），默认 gable/irimoya/hip 为 1 */
+  ridgeEnds?: number;
+  /** 檐口封边：最外一圈屋檐的底层换成该方块，形成与屋面对比的檐口线（如 "stripped_spruce_log"、"spruce_planks"） */
+  fascia?: string;
+  /** 山墙三角面向内退进的格数（形成出际阴影），irimoya 默认 1，gable 默认 0 */
+  gableRecess?: number;
   /** shed 单坡时升高的方向 */
   rise?: Dir;
 }
@@ -72,13 +78,15 @@ export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o
       case "irimoya": d = du < inset ? Math.min(du, dv) : dv; D = Dv; break;
       default: d = dv; D = Dv;
     }
-    const t = D > 0 ? d / D : 0;
-    let h = pitch * D * Math.pow(t, 1 + curve);
+    // 凹曲面：坡度从檐口 pitch*(1-k) 线性增大到屋脊 pitch*(1+k)，总高度仍为 pitch*D
+    const t = D > 0 ? d / D : 0, k = Math.min(0.85, curve * 0.75);
+    let h = pitch * D * ((1 - k) * t + k * t * t);
     // 翼角起翘：以角点为中心的方形衰减（沿屋檐和戗脊都平滑上翘）
     if (withLift && lift > 0) { const m = Math.max(du, dv); if (m < R) h += lift * (1 - m / R) ** 2; }
     return h;
   };
 
+  const inGable = (u: number) => Math.min(u - U1, U2 - u) >= inset;
   const q = (u: number, v: number): number | null => {
     const h = H(u, v);
     return h === null ? null : o.y + 1 + Math.round(h * 2) / 2;
@@ -111,7 +119,12 @@ export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o
     const half = !Number.isInteger(s), cellY = tops.get(K(u, v))!;
     // 邻列表面的最低高度：本列需向下补到该高度，否则半格高差处会漏缝
     let lowestNbSurface = s;
-    for (const [du, dv] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = q(u + du, v + dv); if (n !== null) lowestNbSurface = Math.min(lowestNbSurface, n); }
+    for (const [du, dv] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      // irimoya 四坡/山墙交界处不向下补，否则会在山墙前筑起一堵墙把山墙挡住
+      if (type === "irimoya" && inGable(u) !== inGable(u + du)) continue;
+      const n = q(u + du, v + dv);
+      if (n !== null) lowestNbSurface = Math.min(lowestNbSurface, n);
+    }
     const [gu, gv] = grad(u, v), slope = Math.hypot(gu, gv);
     let top: string, props: Record<string, string> | undefined;
     if (type === "flat") top = mat.slab;
@@ -125,6 +138,11 @@ export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o
     // 向下补到比最低邻列表面再低 1 格：保证相邻列面接触（不漏缝、不被判为悬空）、檐口能压住墙顶
     const bottom = Math.min(cellY - thick + 1, Math.ceil(lowestNbSurface) - 2);
     for (let y = cellY - 1; y >= bottom; y--) b.set([x, y, z], mat.full);
+    // 檐口封边：最外一圈的最底层换成封边方块
+    if (o.fascia && bottom < cellY && (u === U1 || u === U2 || v === V1 || v === V2)) {
+      const alongU = v === V1 || v === V2, axis = (alongU ? ridge === "x" : ridge !== "x") ? "x" : "z";
+      b.set([x, bottom, z], o.fascia, axisProps(o.fascia, axis));
+    }
   }
 
   // 山墙
@@ -136,16 +154,36 @@ export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o
       for (let y = from(v); y < topY; y++) b.set([x, y, z], gable);
     }
   };
+  const rec = Math.max(0, o.gableRecess ?? (type === "irimoya" ? 1 : 0));
   if (type === "gable") {
     // 山墙只在墙体范围内（不伸进出檐），从墙顶上一层（= y）起
-    for (const u of [U1 + ov, U2 - ov]) gableAt(u, () => o.y, ov);
+    for (const u of [U1 + ov + rec, U2 - ov - rec]) gableAt(u, () => o.y, ov);
   } else if (type === "irimoya") {
-    for (const [u, un] of [[U1 + inset, U1 + inset - 1], [U2 - inset, U2 - inset + 1]] as const)
-      gableAt(u, v => tops.get(K(un, v))! + 1, 1);
+    // 四坡面继续延伸到退进的山墙脚下（填满退进区的底），山墙从该四坡面之上起砌
+    const hipTop = (u: number, v: number) => {
+      const du = Math.min(u - U1, U2 - u), dv = Math.min(v - V1, V2 - v), t = Math.min(du, dv) / Dv, k = Math.min(0.85, curve * 0.75);
+      const sq = o.y + 1 + Math.round(pitch * Dv * ((1 - k) * t + k * t * t) * 2) / 2;
+      return { cellY: Number.isInteger(sq) ? sq - 1 : Math.floor(sq), half: !Number.isInteger(sq) };
+    };
+    for (const side of [1, -1]) {
+      const g = side > 0 ? U1 + inset + rec : U2 - inset - rec;
+      for (let i = 0; i <= rec; i++) {
+        const u = g - side * i;
+        for (let v = V1 + 1; v < V2; v++) {
+          const [x, z] = toXZ(u, v), ht = hipTop(u, v);
+          if (ht.cellY >= tops.get(K(u, v))!) continue;
+          b.set([x, ht.cellY, z], ht.half ? mat.slab : mat.full, ht.half ? { type: "bottom" } : undefined);
+          b.set([x, ht.cellY - 1, z], mat.full);
+        }
+      }
+      // 退进 rec 格：山墙前留出一道阴影，屋面边缘像出际（破风）
+      gableAt(g, v => hipTop(g, v).cellY + 1, 1);
+    }
   }
 
   // 屋脊
   const rh = o.ridgeHeight ?? (type === "flat" || type === "shed" ? 0 : 1);
+  const peaks: [number, number, number][] = [];
   if (rh > 0) {
     const rb = o.ridgeBlock ?? mat.full;
     for (let u = U1; u <= U2; u++) for (let v = V1; v <= V2; v++) {
@@ -157,8 +195,27 @@ export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o
       if (!isPeak) continue;
       const [x, z] = toXZ(u, v);
       for (let i = 1; i <= rh; i++) b.set([x, cy + i, z], i === rh ? mat.slab : rb, i === rh ? { type: "bottom" } : undefined);
+      peaks.push([u, v, cy]);
+    }
+  }
+  // 屋脊两端收头：加高并向外挑出一格倒置楼梯，形成鬼瓦式的起翘
+  const ends = o.ridgeEnds ?? (rh > 0 && type !== "pyramid" ? 1 : 0);
+  if (ends > 0 && peaks.length) {
+    const uMin = Math.min(...peaks.map(p => p[0])), uMax = Math.max(...peaks.map(p => p[0]));
+    const rb = o.ridgeBlock ?? mat.full;
+    for (const [u, v, cy] of peaks) {
+      if (u !== uMin && u !== uMax) continue;
+      const [x, z] = toXZ(u, v), out = u === uMin ? -1 : 1;
+      for (let i = 1; i <= rh + ends; i++) b.set([x, cy + i, z], rb);
+      const [fx, fz] = toXZ(u + out, v);
+      b.set([fx, cy + rh + ends, fz], mat.stairs, { facing: uvDir(-out, 0), half: "top" });
     }
   }
   const peak = Math.max(...tops.values());
-  return { eaveRect: [[X1, Z1], [X2, Z2]] as Rect, ridge, peakY: peak + rh };
+  return { eaveRect: [[X1, Z1], [X2, Z2]] as Rect, ridge, peakY: peak + rh + ends };
+}
+
+/** 原木类封边沿屋檐方向放倒 */
+function axisProps(block: string, axis: "x" | "z"): Record<string, string> | undefined {
+  return /(_log|_wood|_stem|_hyphae)$/.test(block.replace(/\[.*$/, "")) ? { axis } : undefined;
 }
