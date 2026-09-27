@@ -1,0 +1,5 @@
+{
+  "name": "voxelcraft",
+  "version": "0.1.0",
+  "description": "用 DSL 脚本生成体素 / Minecraft 建筑，three.js 渲染多视图返图，在迭代预算内自我修正。"
+}

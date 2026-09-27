@@ -1,0 +1,61 @@
+// 驱动无头 Chromium（SwiftShader 软件 WebGL）渲染模型。浏览器常驻复用，空闲 5 分钟后关闭。
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Browser } from "playwright-core";
+import type { ModelData } from "../core/world.js";
+import { buildAtlas } from "./atlas.js";
+import type { Job } from "./page/main.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const SYSLIBS = process.env.VOXELCRAFT_SYSLIBS ?? join(homedir(), ".local/share/voxelcraft/syslibs");
+
+let browser: Browser | null = null;
+let idle: NodeJS.Timeout | null = null;
+
+async function getBrowser(): Promise<Browser> {
+  if (idle) clearTimeout(idle);
+  idle = setTimeout(() => { browser?.close().catch(() => {}); browser = null; }, 5 * 60_000);
+  idle.unref();
+  if (browser?.isConnected()) return browser;
+  const lib = join(SYSLIBS, "lib");
+  const env = { ...process.env } as Record<string, string>;
+  if (existsSync(lib)) env.LD_LIBRARY_PATH = [lib, env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+  browser = await chromium.launch({
+    headless: true, env,
+    args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-dev-shm-usage"],
+  });
+  return browser;
+}
+
+export async function closeBrowser() { await browser?.close().catch(() => {}); browser = null; }
+
+/** 把模型 + 图集打包成页面需要的 payload（viewer 也复用） */
+export function payloadFor(model: ModelData) {
+  const a = buildAtlas(model.palette);
+  return { xyz: model.xyz, pal: model.pal, specs: a.specs, tiles: a.tiles, atlas: a.atlas, atlasSize: a.atlasSize, bounds: model.bounds };
+}
+
+export function pageBundle(): string { return readFileSync(join(here, "page.js"), "utf8"); }
+
+export async function render(model: ModelData, job: Job, timeoutMs = 90_000): Promise<Buffer> {
+  const b = await getBrowser();
+  const W = job.kind === "beauty" ? job.width ?? 1600 : 1400;
+  const page = await b.newPage({ viewport: { width: W, height: 900 } });
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(String(e)));
+  try {
+    await page.setContent("<!doctype html><html><body style='margin:0'></body></html>");
+    await page.addScriptTag({ content: pageBundle() });
+    const payload = payloadFor(model);
+    const dataUrl = await Promise.race([
+      page.evaluate(([p, j]) => (window as any).VC.run(p, j), [payload, job] as const),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`渲染超时 ${timeoutMs / 1000}s`)), timeoutMs)),
+    ]);
+    if (errors.length) throw new Error(errors.join("\n"));
+    return Buffer.from((dataUrl as string).split(",")[1], "base64");
+  } finally {
+    await page.close().catch(() => {});
+  }
+}

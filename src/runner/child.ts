@@ -1,0 +1,36 @@
+// 子进程入口：执行 Claude 写的建筑脚本，输出 model.json + build.json。
+// 用法: node dist/child.js <script.js> <outDir>
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import vm from "node:vm";
+import { isKnownBlock, suggestBlocks } from "../core/textures.js";
+import { Dsl } from "../dsl/index.js";
+import { BuildLimitError, scriptLine } from "../dsl/builder.js";
+import { analyze } from "../analyze/checks.js";
+
+const [scriptPath, outDir] = process.argv.slice(2);
+const src = readFileSync(scriptPath, "utf8")
+  .replace(/^\s*export\s+default\s+[^;\n]*;?/m, "")
+  .replace(/^\s*import\s.*$/gm, "");
+
+const b = new Dsl({ isKnown: isKnownBlock, suggest: n => suggestBlocks(n) });
+const t0 = Date.now();
+let fatal: { message: string; line?: number } | null = null;
+const context = vm.createContext({
+  build: () => b, b,
+  console: { log: (...a: unknown[]) => b.log(...a), warn: (...a: unknown[]) => b.log(...a), error: (...a: unknown[]) => b.log(...a) },
+});
+try {
+  new vm.Script(src, { filename: "script.js" }).runInContext(context, { timeout: Number(process.env.VC_SCRIPT_TIMEOUT ?? 20000) });
+} catch (e: any) {
+  const isLimit = e instanceof BuildLimitError || e?.constructor?.name === "BuildLimitError";
+  fatal = { message: isLimit ? e.message : `${e?.name ?? "Error"}: ${e?.message ?? e}`, line: scriptLine(e?.stack) };
+  if (/Script execution timed out/.test(String(e?.message))) fatal.message = "脚本执行超时（上限 20s），检查是否有死循环或过大的循环";
+}
+b.world.finalize();
+const execMs = Date.now() - t0;
+const model = b.world.toModel();
+writeFileSync(join(outDir, "model.json"), JSON.stringify(model));
+const report = { fatal, issues: b.issues, logs: b.logs, notes: b.meta.notes, execMs, analysis: analyze(b) };
+writeFileSync(join(outDir, "build.json"), JSON.stringify(report, null, 1));
+process.exit(0);

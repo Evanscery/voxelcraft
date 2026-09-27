@@ -1,0 +1,272 @@
+// DSL 核心：Builder。Claude 写的脚本通过它放方块。
+// 约定：坐标 [x,y,z]，+x=东 +z=南 +y=上；矩形 [[x1,z1],[x2,z2]] 两端都包含。
+import { blockInfo, defaultProps, PROP_DOMAIN } from "../core/blocks.js";
+import { formatState, IDENTITY, type Mat2, parseState, transformProps, type Props } from "../core/state.js";
+import { VoxelWorld } from "../core/world.js";
+
+export type V3 = [number, number, number];
+export type V2 = [number, number];
+export type Rect = [V2, V2];
+/** 方块参数：字符串 "spruce_stairs[facing=east]"，或按坐标返回字符串的函数（用于混搭材质） */
+export type BlockArg = string | ((x: number, y: number, z: number) => string | null);
+
+export interface Validator { isKnown(name: string): boolean; suggest(name: string): string[] }
+export interface BuildIssue { type: string; message: string; line?: number; count?: number; samples?: V3[] }
+export interface PillarMeta { x: number; z: number; bottom: number; top: number; size: number }
+
+interface Xf { m: Mat2; t: V3 }
+
+export class BuildLimitError extends Error {}
+
+export class Builder {
+  readonly world = new VoxelWorld();
+  readonly issues: BuildIssue[] = [];
+  readonly logs: string[] = [];
+  readonly meta = { pillars: [] as PillarMeta[], terrain: new Set<number>(), notes: [] as string[] };
+  private xf: Xf = { m: IDENTITY, t: [0, 0, 0] };
+  private resolved = new Map<string, { name: string; props: Props } | null>();
+  private issueKeys = new Map<string, BuildIssue>();
+  private terrainDepth = 0;
+  private seed = 1337;
+  maxY = -Infinity; minY = Infinity;
+
+  constructor(private validator: Validator, readonly limit = 400_000) {}
+
+  // ---------------------------------------------------------------- 问题收集
+  /** 同类问题只记一次，并定位到脚本行号 */
+  issue(type: string, message: string, at?: V3) {
+    const k = `${type}:${message}`;
+    const ex = this.issueKeys.get(k);
+    if (ex) { ex.count = (ex.count ?? 1) + 1; if (at && ex.samples && ex.samples.length < 5) ex.samples.push(at); return; }
+    const line = scriptLine(new Error().stack);
+    const it: BuildIssue = { type, message, line, count: 1, samples: at ? [at] : undefined };
+    this.issueKeys.set(k, it); this.issues.push(it);
+  }
+  warn(message: string) { this.issue("warning", message); }
+
+  // ---------------------------------------------------------------- 方块解析
+  private resolve(block: string): { name: string; props: Props } | null {
+    let r = this.resolved.get(block);
+    if (r !== undefined) return r;
+    try {
+      const st = parseState(block);
+      if (!this.validator.isKnown(st.name)) {
+        const sug = this.validator.suggest(st.name);
+        this.issue("unknown_block", `未知方块 "${st.name}"${sug.length ? `，是否想用: ${sug.join(" / ")}` : ""}`);
+        r = null;
+      } else {
+        const info = blockInfo(st.name);
+        const props = { ...defaultProps(st.name), ...st.props };
+        if (info.shape === "leaves") props.persistent ??= "true";
+        const dom = PROP_DOMAIN[info.shape];
+        for (const [k, v] of Object.entries(st.props)) {
+          if (dom && dom[k] && !dom[k].includes(v)) this.issue("bad_prop", `${st.name} 的属性 ${k}=${v} 非法，可选: ${dom[k].join("/")}`);
+        }
+        r = { name: st.name, props };
+      }
+    } catch (e: any) {
+      this.issue("bad_block", e.message); r = null;
+    }
+    this.resolved.set(block, r);
+    return r;
+  }
+
+  // ---------------------------------------------------------------- 坐标变换
+  /** 局部坐标 → 世界坐标 */
+  toWorld(x: number, y: number, z: number): V3 {
+    const { m, t } = this.xf;
+    return [m[0] * x + m[1] * z + t[0], y + t[1], m[2] * x + m[3] * z + t[2]];
+  }
+  /** 世界坐标 → 局部坐标（m 是正交整数矩阵，逆 = 转置） */
+  toLocal(x: number, y: number, z: number): V3 {
+    const { m, t } = this.xf;
+    const dx = x - t[0], dz = z - t[2];
+    return [m[0] * dx + m[2] * dz, y - t[1], m[1] * dx + m[3] * dz];
+  }
+
+  /**
+   * 在局部变换下执行 fn。顺序：先镜像，再绕 y 轴顺时针旋转（俯视），再平移。
+   * 方块朝向（facing/axis/hinge）会随之自动变换。
+   */
+  with(opts: { offset?: V3; rotate?: 0 | 90 | 180 | 270; mirror?: "x" | "z" }, fn: (b: this) => void) {
+    let m: Mat2 = [1, 0, 0, 1];
+    if (opts.mirror === "x") m = [-1, 0, 0, 1];
+    if (opts.mirror === "z") m = [1, 0, 0, -1];
+    const r = ((opts.rotate ?? 0) % 360 + 360) % 360;
+    if (r % 90 !== 0) throw new Error(`rotate 只能是 0/90/180/270，收到 ${opts.rotate}`);
+    const R: Record<number, Mat2> = { 0: [1, 0, 0, 1], 90: [0, -1, 1, 0], 180: [-1, 0, 0, -1], 270: [0, 1, -1, 0] };
+    m = mul(R[r], m);
+    const o = opts.offset ?? [0, 0, 0];
+    this.pushXf(m, o, fn);
+  }
+
+  /** 先原样执行 fn，再以平面 axis=center 镜像执行一次（center 可为 .5，用于偶数宽度） */
+  symmetric(opts: { axis: "x" | "z"; center: number }, fn: (b: this) => void) {
+    const c2 = opts.center * 2;
+    if (!Number.isInteger(c2)) throw new Error(`symmetric.center 必须是整数或 .5，收到 ${opts.center}`);
+    fn(this);
+    if (opts.axis === "x") this.pushXf([-1, 0, 0, 1], [c2, 0, 0], fn);
+    else this.pushXf([1, 0, 0, -1], [0, 0, c2], fn);
+  }
+
+  /** 重复 n 次，每次偏移 step*i；fn 收到 (b, i) */
+  repeat(n: number, step: V3, fn: (b: this, i: number) => void) {
+    for (let i = 0; i < n; i++) this.pushXf(IDENTITY, [step[0] * i, step[1] * i, step[2] * i], b => fn(b, i));
+  }
+
+  private pushXf(m: Mat2, t: V3, fn: (b: this) => void) {
+    const prev = this.xf;
+    // world = Mc*(Ml*p + tl) + tc
+    const tw: V3 = [prev.m[0] * t[0] + prev.m[1] * t[2] + prev.t[0], t[1] + prev.t[1], prev.m[2] * t[0] + prev.m[3] * t[2] + prev.t[2]];
+    this.xf = { m: mul(prev.m, m), t: tw };
+    try { fn(this); } finally { this.xf = prev; }
+  }
+
+  /** 把局部方向（north/east/...）变换到世界方向 */
+  worldProps(props: Props): Props { return transformProps(this.xf.m, props); }
+
+  // ---------------------------------------------------------------- 基础操作
+  /** 放一个方块。block 可带属性："spruce_stairs[facing=east,half=top]"；props 会覆盖字符串里的属性 */
+  set(p: V3, block: BlockArg | null, props?: Props) {
+    const [x, y, z] = p.map(Math.round) as V3;
+    if (block === null) { const w = this.toWorld(x, y, z); this.world.set(w[0], w[1], w[2], null); this.meta.terrain.delete(key3(w)); return; }
+    const s = typeof block === "function" ? block(x, y, z) : block;
+    if (s === null || s === undefined) return;
+    const r = this.resolve(s);
+    if (!r) return;
+    const w = this.toWorld(x, y, z);
+    const merged = props ? { ...r.props, ...props } : r.props;
+    const st = formatState({ name: r.name, props: this.worldProps(merged) });
+    if (this.world.size >= this.limit && this.world.getId(w[0], w[1], w[2]) === undefined) {
+      throw new BuildLimitError(`方块数超过上限 ${this.limit}，请缩小规模`);
+    }
+    this.world.set(w[0], w[1], w[2], blockInfo(r.name).shape === "air" ? null : st);
+    if (w[1] > this.maxY) this.maxY = w[1];
+    if (w[1] < this.minY) this.minY = w[1];
+    const k = key3(w);
+    if (this.terrainDepth > 0) this.meta.terrain.add(k); else this.meta.terrain.delete(k);
+  }
+
+  /** 读局部坐标处的方块（字符串）或 null */
+  get(p: V3): string | null {
+    const w = this.toWorld(p[0], p[1], p[2]);
+    const id = this.world.getId(w[0], w[1], w[2]);
+    return id === undefined ? null : this.world.palette[id];
+  }
+  isEmpty(p: V3) { return this.get(p) === null; }
+
+  /** 实心长方体（两角都包含）。opts.hollow: 只要外壳；opts.onlyEmpty: 不覆盖已有方块 */
+  fill(a: V3, b: V3, block: BlockArg | null, opts: { hollow?: boolean; onlyEmpty?: boolean; props?: Props } = {}) {
+    const [x0, x1] = sort2(a[0], b[0]), [y0, y1] = sort2(a[1], b[1]), [z0, z1] = sort2(a[2], b[2]);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
+      if (opts.hollow && x > x0 && x < x1 && y > y0 && y < y1 && z > z0 && z < z1) continue;
+      if (opts.onlyEmpty && !this.isEmpty([x, y, z])) continue;
+      this.set([x, y, z], block, opts.props);
+    }
+  }
+  /** 删除区域内所有方块 */
+  clear(a: V3, b: V3) { this.fill(a, b, null); }
+  /** 区域内把 from（方块名，忽略属性）替换成 to */
+  replace(a: V3, b: V3, from: string, to: BlockArg) {
+    const name = parseState(from).name;
+    const [x0, x1] = sort2(a[0], b[0]), [y0, y1] = sort2(a[1], b[1]), [z0, z1] = sort2(a[2], b[2]);
+    for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) {
+      const cur = this.get([x, y, z]);
+      if (cur && parseState(cur).name === name) this.set([x, y, z], to);
+    }
+  }
+  /** 3D 直线（含两端） */
+  line(a: V3, b: V3, block: BlockArg, props?: Props) {
+    const n = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]), Math.abs(b[2] - a[2]));
+    for (let i = 0; i <= n; i++) {
+      const t = n === 0 ? 0 : i / n;
+      this.set([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t], block, props);
+    }
+  }
+  /** 竖直圆柱：base 为底面中心 */
+  cylinder(o: { base: V3; radius: number; height: number; block: BlockArg; hollow?: boolean }) {
+    const r = o.radius, [cx, cy, cz] = o.base;
+    for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) for (let dz = -Math.ceil(r); dz <= Math.ceil(r); dz++) {
+      const d = Math.hypot(dx, dz);
+      if (d > r + 0.3) continue;
+      if (o.hollow && d < r - 0.7) continue;
+      for (let y = 0; y < o.height; y++) this.set([cx + dx, cy + y, cz + dz], o.block);
+    }
+  }
+  /** 椭球 */
+  ellipsoid(o: { center: V3; radii: V3; block: BlockArg; hollow?: boolean }) {
+    const [cx, cy, cz] = o.center, [rx, ry, rz] = o.radii;
+    for (let x = -Math.ceil(rx); x <= Math.ceil(rx); x++) for (let y = -Math.ceil(ry); y <= Math.ceil(ry); y++) for (let z = -Math.ceil(rz); z <= Math.ceil(rz); z++) {
+      const d = (x / (rx + 0.3)) ** 2 + (y / (ry + 0.3)) ** 2 + (z / (rz + 0.3)) ** 2;
+      if (d > 1) continue;
+      if (o.hollow && d < 0.6) continue;
+      this.set([cx + x, cy + y, cz + z], o.block);
+    }
+  }
+
+  // ---------------------------------------------------------------- 工具
+  /** 包含两端的等差数组：range(0,12,4) → [0,4,8,12] */
+  range(a: number, b: number, step = 1): number[] {
+    if (step <= 0) throw new Error("range step 必须 > 0");
+    const out: number[] = [];
+    if (a <= b) for (let v = a; v <= b + 1e-9; v += step) out.push(Math.round(v));
+    else for (let v = a; v >= b - 1e-9; v -= step) out.push(Math.round(v));
+    return out;
+  }
+  /** 按权重随机混搭材质（按坐标确定性），如 mix({cobblestone:3, mossy_cobblestone:1}) */
+  mix(weights: Record<string, number>): BlockArg {
+    const entries = Object.entries(weights), total = entries.reduce((s, e) => s + e[1], 0);
+    return (x, y, z) => {
+      let r = hash3(x, y, z, this.seed) * total;
+      for (const [b, w] of entries) { if ((r -= w) < 0) return b; }
+      return entries[entries.length - 1][0];
+    };
+  }
+  /** 确定性伪随机 [0,1) */
+  rand(x = 0, y = 0, z = 0) { return hash3(x, y, z, this.seed + 7); }
+  /** 平滑值噪声 [0,1)，scale 越大越平缓 */
+  noise(x: number, z: number, scale = 16, seed = 0): number {
+    const fx = x / scale, fz = z / scale, ix = Math.floor(fx), iz = Math.floor(fz);
+    const sx = smooth(fx - ix), sz = smooth(fz - iz);
+    const h = (a: number, b: number) => hash3(a, 0, b, this.seed + seed * 101);
+    const top = h(ix, iz) * (1 - sx) + h(ix + 1, iz) * sx, bot = h(ix, iz + 1) * (1 - sx) + h(ix + 1, iz + 1) * sx;
+    return top * (1 - sz) + bot * sz;
+  }
+  log(...args: unknown[]) { if (this.logs.length < 50) this.logs.push(args.map(a => (typeof a === "string" ? a : JSON.stringify(a))).join(" ")); }
+  note(text: string) { this.meta.notes.push(text); }
+
+  /** 地面高度：局部 (x,z) 列中 fromY 以下最高的「实体」方块的 y（跳过树叶、花草、灯等），没有则返回 null */
+  groundY(x: number, z: number, fromY = Infinity): number | null {
+    const top = Math.min(Math.floor(fromY), this.maxY - this.xf.t[1]);
+    for (let y = top; y >= this.minY - this.xf.t[1]; y--) {
+      const s = this.get([x, y, z]);
+      if (s && isGround(parseState(s).name)) return y;
+    }
+    return null;
+  }
+
+  /** 在 fn 内放置的方块标记为「地形」（分析时和建筑分开统计） */
+  asTerrain(fn: () => void) { this.terrainDepth++; try { fn(); } finally { this.terrainDepth--; } }
+}
+
+export function isGround(name: string): boolean {
+  const s = blockInfo(name).shape;
+  return !(s === "leaves" || s === "cross" || s === "lantern" || s === "torch" || s === "chain" || s === "carpet" || s === "air" || s === "water");
+}
+
+function mul(a: Mat2, b: Mat2): Mat2 {
+  return [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3]];
+}
+const sort2 = (a: number, b: number): [number, number] => (a <= b ? [Math.round(a), Math.round(b)] : [Math.round(b), Math.round(a)]);
+const smooth = (t: number) => t * t * (3 - 2 * t);
+export const key3 = (w: V3) => ((w[0] + 2048) * 4096 + (w[1] + 2048)) * 4096 + (w[2] + 2048);
+export function hash3(x: number, y: number, z: number, s: number): number {
+  let h = (Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(z | 0, 2147483647) ^ Math.imul(s, 1274126177)) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+/** 从调用栈里找脚本行号（脚本以 filename=script.js 执行） */
+export function scriptLine(stack?: string): number | undefined {
+  const m = stack && /script\.js:(\d+)/.exec(stack);
+  return m ? Number(m[1]) : undefined;
+}

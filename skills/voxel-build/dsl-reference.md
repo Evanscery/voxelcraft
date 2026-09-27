@@ -1,0 +1,118 @@
+# VoxelCraft DSL 参考
+
+脚本是普通 JS（同步执行），全局可用 `b`（或 `const b = build()`）。无 import，无文件/网络访问。
+**坐标**：`[x,y,z]`，+x=东，+z=南，+y=上。**矩形**：`[[x1,z1],[x2,z2]]`，两端都包含。一格默认 0.5 m。
+**方块**：原版 1.21 id，可带属性：`"spruce_stairs[facing=east,half=top]"`。也可传函数 `(x,y,z)=>"stone"|null` 按位置选材质。
+
+## 核心
+
+| 方法 | 说明 |
+|---|---|
+| `set([x,y,z], block, props?)` | 放一个方块；`block=null` 删除 |
+| `fill(a, c, block, {hollow?, onlyEmpty?, props?})` | 长方体（含两角）；`hollow` 只留外壳；`onlyEmpty` 不覆盖已有 |
+| `clear(a, c)` | 删除区域 |
+| `replace(a, c, fromName, to)` | 区域内替换某种方块 |
+| `line(a, c, block)` | 3D 直线 |
+| `cylinder({base, radius, height, block, hollow?})` | 竖直圆柱，base 为底面中心 |
+| `ellipsoid({center, radii:[rx,ry,rz], block, hollow?})` | 椭球 |
+| `get([x,y,z])` / `isEmpty([x,y,z])` | 读方块（字符串或 null） |
+| `groundY(x, z, fromY?)` | 该列 fromY 以下最高的实体方块 y（跳过树叶、花草），没有则 null |
+| `range(a, c, step=1)` | 含两端的等差数组：`range(0,12,4)` → `[0,4,8,12]` |
+| `mix({cobblestone:3, mossy_cobblestone:1})` | 返回按权重混搭的方块函数（按坐标确定，可复现） |
+| `noise(x, z, scale=16, seed=0)` | 平滑噪声 [0,1) |
+| `rand(x,y,z)` | 确定性随机 [0,1) |
+| `log(...)` | 输出调试信息（出现在 voxel_build 结果的 logs 里） |
+
+### 变换（朝向属性会随之自动旋转/镜像）
+
+```js
+b.with({ offset:[20,0,0], rotate:90, mirror:"x" }, b => { ... })  // 先镜像→再绕 y 顺时针旋转(俯视)→再平移
+b.symmetric({ axis:"x", center:15.5 }, b => { ... })               // 执行一次后，再以 x=15.5 为镜面执行一次（.5 用于偶数宽度）
+b.repeat(5, [6,0,0], (b, i) => { ... })                            // 重复 5 次，每次偏移 [6,0,0]
+```
+
+## 结构构件
+
+### `pillar({at:[x,z], top, bottom?, block?, size?})`
+竖柱。`bottom` 为数字，或 `"ground"`（默认），表示自动落到地面并插入地表 1 格。原木自动 `axis=y`。`size:2` 为 2×2 粗柱，at 为西北角。返回 `{x,z,bottom,top,size}`。
+
+### `pillarGrid({xs:[...], zs:[...], top, bottom?, block?, size?, skip?:[[x,z],...]})`
+柱网，xs×zs 的每个交点立一根柱，返回柱子数组。坡地上每根柱子各自落地，所以长度不同。
+
+### `beam(from, to, block?, {onlyEmpty?})`
+梁（两点连线）。沿 x/z 轴时，原木方向自动设置。
+
+### `tieBeams({pillars, levels:[y...], block?, extend=1, dirs?:["x","z"]})`
+穿枋 / 贯：在每个高度把同一行的柱子横向串起来，两端各伸出 `extend` 格。只连接该高度上存在的柱子（坡地上低处的贯自动变短）。不会覆盖柱子。
+
+### `floor({rect, y, block})`
+一层平板。
+
+### `deck({rect, y, block, railing?, edge?, openings?:[[x,z]...]})`
+平台 = 地板 + 周边栏杆（在 y+1）。`railing:false` 不要栏杆；`edge` 在地板下一圈加封边；`openings` 指定栏杆留口的位置。
+
+### `railing({path:[[x,z],...], y, block?, closed?, gaps?, cap?})`
+沿折线放栏杆（各段必须轴对齐），默认 `spruce_fence`。`cap` 在栏杆上再加一层（如 `spruce_slab`）作扶手。
+
+### `wall({from:[x,z], to:[x,z], y, height, block, frame?, windows?})`
+直墙（轴对齐，含两端）。
+- `frame:{block, every, beams?}`：每 `every` 格一根竖框，加上顶/底横梁（木构框架）。
+- `windows:{every, width, height, sill, block?, offset?}`：每 `every` 格开一扇窗，默认 `glass_pane`；`sill` 为窗台离墙底的高度。
+
+### `room({rect, y, height, wall, floor?, frame?, windows?, doors?:[{side, at, width?, block?}]})`
+四面墙围合，可选地板（放在 y-1）。门的 `side` 取 north/south/east/west，`at` 为沿墙的 x 或 z 坐标。
+
+### `door({at:[x,y,z], facing, block?, hinge?})`
+两格高的门。`facing` 为门朝外的方向。
+
+### `stairs({from:[x,y,z], dir, steps, width?, block, solid?})`
+楼梯：从 from 开始朝 dir 方向每格升高 1，`width` 向右侧加宽，`solid` 用该方块填实楼梯下方。
+
+### `roof({...})` 屋顶
+| 参数 | 说明 |
+|---|---|
+| `rect` | 墙体外轮廓，屋檐在此基础上外挑 `overhang` |
+| `y` | 最低一排屋檐方块的 y（通常 = 墙顶 + 1） |
+| `type` | `gable` 双坡 / `hip` 四坡 / `irimoya` 歇山（入母屋：下部四坡、上部两端山墙）/ `pyramid` 攒尖 / `shed` 单坡 / `flat` |
+| `ridge` | 屋脊方向 `"x"`/`"z"`，默认沿长边 |
+| `pitch` | 坡度（水平每格升高多少）：0.5≈27°、0.8≈39°、1=45° |
+| `overhang` | 出檐（格），默认 1 |
+| `curve` | 0..1，凹曲面（檐口平缓、近屋脊陡），适合东亚屋顶 |
+| `cornerLift` | 翼角起翘高度（格），只作用于四角附近 |
+| `gableInset` | 仅 irimoya：山墙距墙体端部的水平距离，默认为半跨的一半 |
+| `material` | 材料族名（`"dark_oak"`、`"spruce"`、`"stone_brick"`、`"deepslate_tile"`…），会自动使用对应的 _stairs/_slab/整块；也可显式传 `{stairs, slab, full}` |
+| `gableBlock` | 山墙三角面方块，默认用材料整块 |
+| `ridgeHeight` / `ridgeBlock` | 屋脊加高层数（默认 1），最上层用 slab |
+| `thickness` | 屋面厚度，默认 1 |
+| `rise` | 仅 shed：升高方向 |
+
+返回 `{eaveRect, ridge, peakY}`。楼梯/台阶/整块的选择和楼梯朝向都自动计算，陡处用楼梯，缓处用台阶。
+
+### `foundation({rect, top, block})`
+每列从地面填到 top（基座、台基）。
+
+## 地形与植被
+
+### `terrain({rect, height, surface?, sub?, subDepth?, core?, bottom?})`
+每列从 bottom 填到 `height(x,z)`（可以是常数或函数，结果四舍五入）。表层 `surface`（默认 grass_block），其下 `subDepth` 格用 `sub`（默认 dirt），再往下用 `core`（默认 stone）。放置的方块会标记为地形，分析时与建筑分开统计。
+提示：陡坡、悬崖用函数表达，例如 `height:(x,z)=> z<20 ? 30 : 30 - (z-20)*1.2`，再加上 `b.noise` 做起伏。
+
+### `tree({at:[x,z], kind?, height?, radius?})`
+在地面上种树。kind 可选 `oak` / `spruce` / `pine` / `birch` / `cherry` / `dark_oak`。
+
+## 自动检查（voxel_build 返回）
+
+- `issues`：未知方块（附候选）、非法属性、找不到地面等，带脚本行号。
+- `floating`：没有连到最底层的悬空块组（附包围盒）。
+- `pillars.ungrounded`：柱脚下方是空的柱子。
+- `building`：不含地形与树的建筑包围盒，以及按 0.5 m/格换算的尺寸。
+- `symmetry`：建筑本体关于包围盒中心的 x/z 镜像一致率。
+- `diff`：与上一轮相比新增/删除/改变的方块数。
+
+## 常用方块
+
+木：`{oak,spruce,birch,dark_oak,cherry,mangrove,acacia,jungle,bamboo}_{planks,log,wood,stairs,slab,fence,fence_gate,trapdoor,door}`、`stripped_*_log`
+石：`stone, cobblestone, mossy_cobblestone, stone_bricks, mossy_stone_bricks, cracked_stone_bricks, smooth_stone, andesite, polished_andesite, deepslate_tiles, deepslate_bricks, tuff_bricks, mud_bricks, bricks, sandstone`
+屋面：`dark_oak / spruce / deepslate_tile / stone_brick / mud_brick / blackstone` 各自的 stairs、slab
+装饰：`white_concrete, white_terracotta, terracotta, *_wool, *_carpet, glass, glass_pane, lantern, chain, iron_bars, bamboo_mosaic`
+自然：`grass_block, dirt, coarse_dirt, podzol, rooted_dirt, gravel, moss_block, stone, water, *_leaves, short_grass, fern`

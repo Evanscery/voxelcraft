@@ -1,0 +1,278 @@
+// 浏览器端渲染：three.js 场景 + 多视图合图（带坐标刻度），供无头 Chromium 和交互式 viewer 共用。
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import type { PageSpec, TileRect } from "../atlas.js";
+import { mesh, type MeshBuffers } from "./mesher.js";
+
+export interface Payload {
+  xyz: string; pal: string; specs: PageSpec[]; tiles: TileRect[]; atlas: string; atlasSize: [number, number];
+  bounds: { min: number[]; max: number[] };
+}
+export type View = "front" | "back" | "east" | "west" | "top" | "iso" | "iso_nw";
+export interface Section { axis: "x" | "y" | "z"; at: number }
+export interface Job {
+  kind: "sheet" | "single" | "beauty";
+  views?: View[]; panel?: number; width?: number; height?: number; title?: string; section?: Section; quality?: number;
+  yaw?: number; pitch?: number;
+}
+
+const b64ToBytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+export class SceneBuilder {
+  scene = new THREE.Scene();
+  group = new THREE.Group();
+  sun!: THREE.DirectionalLight;
+  min = new THREE.Vector3(); max = new THREE.Vector3(); center = new THREE.Vector3(); size = new THREE.Vector3();
+  radius = 1;
+
+  async load(p: Payload, section?: Section) {
+    const xyz = new Int16Array(b64ToBytes(p.xyz).buffer), pal = new Uint16Array(b64ToBytes(p.pal).buffer);
+    let filter: ((x: number, y: number, z: number) => boolean) | undefined;
+    if (section) filter = section.axis === "y" ? (_x, y) => y <= section.at : section.axis === "x" ? x => x >= section.at : (_x, _y, z) => z <= section.at;
+    const m = mesh({ xyz, pal, specs: p.specs, tiles: p.tiles, atlasSize: p.atlasSize, filter });
+    const tex = await new THREE.TextureLoader().loadAsync(p.atlas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = 8;
+    const mats = {
+      opaque: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }),
+      cutout: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide }),
+      translucent: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.85 }),
+    };
+    for (const layer of ["opaque", "cutout", "translucent"] as const) {
+      const g = geometry(m[layer]);
+      if (!g) continue;
+      const me = new THREE.Mesh(g, mats[layer]);
+      me.castShadow = layer !== "translucent"; me.receiveShadow = true;
+      if (layer === "translucent") me.renderOrder = 2;
+      this.group.add(me);
+    }
+    this.scene.add(this.group);
+    this.min.set(p.bounds.min[0], p.bounds.min[1], p.bounds.min[2]);
+    this.max.set(p.bounds.max[0] + 1, p.bounds.max[1] + 1, p.bounds.max[2] + 1);
+    this.center.addVectors(this.min, this.max).multiplyScalar(0.5);
+    this.size.subVectors(this.max, this.min);
+    this.radius = this.size.length() / 2;
+    this.lights();
+  }
+
+  private lights() {
+    const s = this.scene;
+    s.add(new THREE.HemisphereLight(0xdde8ff, 0x7a6a55, 1.25));
+    s.add(new THREE.AmbientLight(0xffffff, 0.25));
+    const sun = new THREE.DirectionalLight(0xfff1dc, 2.3);
+    const dir = new THREE.Vector3(0.55, 1.0, 0.75).normalize();
+    sun.position.copy(this.center).addScaledVector(dir, this.radius * 2);
+    sun.target.position.copy(this.center);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(4096, 4096);
+    const r = this.radius * 1.05, cam = sun.shadow.camera as THREE.OrthographicCamera;
+    cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.1; cam.far = this.radius * 4;
+    sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.06;
+    s.add(sun, sun.target);
+    this.sun = sun;
+  }
+}
+
+function geometry(b: MeshBuffers): THREE.BufferGeometry | null {
+  if (!b.index.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(b.position, 3));
+  g.setAttribute("normal", new THREE.BufferAttribute(b.normal, 3));
+  g.setAttribute("uv", new THREE.BufferAttribute(b.uv, 2));
+  g.setAttribute("color", new THREE.BufferAttribute(b.color, 3));
+  g.setIndex(new THREE.BufferAttribute(b.index, 1));
+  return g;
+}
+
+// --------------------------------------------------------------------------- 相机与视图
+interface ViewDef { cam: THREE.Camera; title: string; axes?: { h: "x" | "z"; hSign: number; v: "y" | "z" } }
+
+function viewCamera(sb: SceneBuilder, v: View, aspect = 1, yaw?: number, pitch?: number): ViewDef {
+  const { center: c, size: s } = sb;
+  const D = sb.radius * 3 + 10;
+  const ortho = (w: number, h: number) => {
+    let hw = w / 2, hh = h / 2;
+    if (hw / hh > aspect) hh = hw / aspect; else hw = hh * aspect;
+    return new THREE.OrthographicCamera(-hw * 1.08, hw * 1.08, hh * 1.08, -hh * 1.08, 0.1, D * 3);
+  };
+  if (v === "front" || v === "back") {
+    const cam = ortho(s.x, s.y), sg = v === "front" ? 1 : -1;
+    cam.position.set(c.x, c.y, c.z + sg * D); cam.lookAt(c);
+    return { cam, title: v === "front" ? "FRONT (from south, looking north)" : "BACK (from north, looking south)", axes: { h: "x", hSign: sg, v: "y" } };
+  }
+  if (v === "east" || v === "west") {
+    const cam = ortho(s.z, s.y), sg = v === "east" ? 1 : -1;
+    cam.position.set(c.x + sg * D, c.y, c.z); cam.lookAt(c);
+    return { cam, title: v === "east" ? "SIDE (from east, looking west)" : "SIDE (from west, looking east)", axes: { h: "z", hSign: -sg, v: "y" } };
+  }
+  if (v === "top") {
+    const cam = ortho(s.x, s.z);
+    cam.up.set(0, 0, -1); cam.position.set(c.x, c.y + D, c.z); cam.lookAt(c);
+    return { cam, title: "TOP (north is up)", axes: { h: "x", hSign: 1, v: "z" } };
+  }
+  const cam = new THREE.PerspectiveCamera(30, aspect, 0.5, D * 4);
+  const yw = ((yaw ?? (v === "iso_nw" ? -135 : 45)) * Math.PI) / 180, pt = ((pitch ?? 30) * Math.PI) / 180;
+  const dir = new THREE.Vector3(Math.sin(yw) * Math.cos(pt), Math.sin(pt), Math.cos(yw) * Math.cos(pt));
+  // 按包围盒 8 个角点的投影迭代收紧距离，让模型填满画面
+  let dist = sb.radius * 4;
+  for (let i = 0; i < 6; i++) {
+    cam.position.copy(c).addScaledVector(dir, dist); cam.lookAt(c); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+    let ext = 0;
+    for (let k = 0; k < 8; k++) {
+      const p = new THREE.Vector3(k & 1 ? sb.max.x : sb.min.x, k & 2 ? sb.max.y : sb.min.y, k & 4 ? sb.max.z : sb.min.z).project(cam);
+      ext = Math.max(ext, Math.abs(p.x), Math.abs(p.y));
+    }
+    dist *= 0.35 + 0.65 * (ext / 0.92);
+  }
+  return { cam, title: v === "iso_nw" ? "PERSPECTIVE (from north-west)" : "PERSPECTIVE (from south-east)" };
+}
+
+// --------------------------------------------------------------------------- 渲染
+export class Renderer {
+  gl: THREE.WebGLRenderer;
+  constructor(private sb: SceneBuilder) {
+    this.gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.gl.shadowMap.enabled = true;
+    this.gl.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.gl.outputColorSpace = THREE.SRGBColorSpace;
+  }
+
+  private draw(v: ViewDef, w: number, h: number, sky: boolean) {
+    this.gl.setSize(w, h, false);
+    this.sb.scene.background = sky ? skyTexture() : null;
+    this.sb.scene.fog = null;
+    this.gl.setClearColor(0x000000, 0);
+    this.gl.render(this.sb.scene, v.cam);
+    return this.gl.domElement;
+  }
+
+  panel(v: View, size: number, section?: Section): HTMLCanvasElement {
+    const def = viewCamera(this.sb, v, 1);
+    const out = canvas(size, size), ctx = out.getContext("2d")!;
+    const ortho = !!def.axes;
+    if (ortho) {
+      ctx.fillStyle = "#eef1f4"; ctx.fillRect(0, 0, size, size);
+      grid(ctx, def, this.sb, size, false);
+    }
+    ctx.drawImage(this.draw(def, size, size, !ortho), 0, 0);
+    if (ortho) grid(ctx, def, this.sb, size, true);
+    label(ctx, section ? `${def.title} | SECTION ${section.axis}${section.axis === "y" ? "<=" : section.axis === "x" ? ">=" : "<="}${section.at}` : def.title, 8, 18, 13, "left");
+    ctx.strokeStyle = "#9aa4ae"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
+    return out;
+  }
+
+  sheet(job: Job): HTMLCanvasElement {
+    const views = job.views ?? ["front", "east", "top", "iso"];
+    const P = job.panel ?? 600, cols = views.length > 1 ? 2 : 1, rows = Math.ceil(views.length / cols), head = 30;
+    const out = canvas(P * cols, P * rows + head), ctx = out.getContext("2d")!;
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, out.width, out.height);
+    views.forEach((v, i) => ctx.drawImage(this.panel(v, P, job.section), (i % cols) * P, head + Math.floor(i / cols) * P));
+    label(ctx, job.title ?? "", 10, 21, 15, "left");
+    const s = this.sb.size;
+    label(ctx, `bbox ${s.x}x${s.y}x${s.z} (x*y*z) | +x=east +z=south`, out.width - 10, 21, 13, "right");
+    return out;
+  }
+
+  beauty(job: Job): HTMLCanvasElement {
+    const W = job.width ?? 1600, H = job.height ?? 1000;
+    const def = viewCamera(this.sb, "iso", W / H, job.yaw, job.pitch ?? 22);
+    (def.cam as THREE.PerspectiveCamera).fov = 30;
+    this.sb.scene.fog = new THREE.Fog(0xd8e6f3, this.sb.radius * 3, this.sb.radius * 8);
+    const out = canvas(W, H), ctx = out.getContext("2d")!;
+    this.gl.setSize(W, H, false);
+    this.sb.scene.background = skyTexture();
+    this.gl.render(this.sb.scene, def.cam);
+    ctx.drawImage(this.gl.domElement, 0, 0);
+    if (job.title) label(ctx, job.title, 14, H - 16, 16, "left");
+    return out;
+  }
+}
+
+function canvas(w: number, h: number) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
+
+let sky: THREE.Texture | null = null;
+function skyTexture() {
+  if (sky) return sky;
+  const c = canvas(2, 256), ctx = c.getContext("2d")!;
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, "#7fb2e6"); g.addColorStop(0.6, "#c4dcf2"); g.addColorStop(1, "#eef3f7");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 2, 256);
+  sky = new THREE.CanvasTexture(c); sky.colorSpace = THREE.SRGBColorSpace;
+  return sky;
+}
+
+function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, align: CanvasTextAlign) {
+  ctx.font = `600 ${px}px sans-serif`; ctx.textAlign = align;
+  ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.strokeText(text, x, y);
+  ctx.fillStyle = "#1d2733"; ctx.fillText(text, x, y);
+}
+
+/** 正交视图的坐标网格（每 step 格一条线，标注方块坐标） */
+function grid(ctx: CanvasRenderingContext2D, def: ViewDef, sb: SceneBuilder, size: number, labels: boolean) {
+  const ax = def.axes!, cam = def.cam;
+  const span = Math.max(sb.size.x, sb.size.y, sb.size.z);
+  const step = [2, 4, 8, 16, 32, 64].find(s => span / s <= 14) ?? 64;
+  const toPx = (p: THREE.Vector3) => { const v = p.clone().project(cam); return [((v.x + 1) / 2) * size, ((1 - v.y) / 2) * size]; };
+  const coord = (a: "x" | "y" | "z") => ({ lo: Math.ceil(sb.min[a] / step) * step, hi: sb.max[a] - 1 });
+  ctx.save();
+  ctx.lineWidth = 1;
+  const hAxis = coord(ax.h), vAxis = coord(ax.v);
+  for (let t = hAxis.lo; t <= hAxis.hi; t += step) {
+    const p = sb.center.clone(); p[ax.h] = t + 0.5;
+    const [px] = toPx(p);
+    if (!labels) { ctx.strokeStyle = t === 0 ? "#b8c2cc" : "#dde3e8"; ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, size); ctx.stroke(); }
+    else label(ctx, String(t), px, size - 6, 11, "center");
+  }
+  for (let t = vAxis.lo; t <= vAxis.hi; t += step) {
+    const p = sb.center.clone(); p[ax.v] = t + 0.5;
+    const [, py] = toPx(p);
+    if (!labels) { ctx.strokeStyle = t === 0 ? "#b8c2cc" : "#dde3e8"; ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(size, py); ctx.stroke(); }
+    else label(ctx, String(t), 4, py + 4, 11, "left");
+  }
+  if (labels) {
+    const dirTxt = ax.h === "x" ? (ax.hSign > 0 ? "x ->" : "<- x") : ax.hSign > 0 ? "z ->" : "<- z";
+    label(ctx, `${dirTxt}   ${ax.v === "y" ? "y up" : "z down"}`, size - 8, size - 22, 11, "right");
+  }
+  ctx.restore();
+}
+
+// --------------------------------------------------------------------------- 对外入口
+async function run(p: Payload, job: Job): Promise<string> {
+  const sb = new SceneBuilder();
+  await sb.load(p, job.section);
+  const r = new Renderer(sb);
+  const c = job.kind === "beauty" ? r.beauty(job) : job.kind === "single" ? r.panel(job.views?.[0] ?? "iso", job.panel ?? 1000, job.section) : r.sheet(job);
+  r.gl.dispose();
+  return c.toDataURL("image/jpeg", job.quality ?? 0.9);
+}
+
+/** 交互式查看器：拖拽旋转、滚轮缩放；滑块做水平剖切 */
+async function viewer(p: Payload, root: HTMLElement) {
+  let sb = new SceneBuilder();
+  await sb.load(p);
+  const gl = new THREE.WebGLRenderer({ antialias: true });
+  gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace;
+  gl.setPixelRatio(Math.min(devicePixelRatio, 2));
+  root.appendChild(gl.domElement);
+  const cam = new THREE.PerspectiveCamera(35, 1, 0.5, sb.radius * 20);
+  cam.position.copy(sb.center).add(new THREE.Vector3(1, 0.7, 1).normalize().multiplyScalar(sb.radius * 2.6));
+  const ctl = new OrbitControls(cam, gl.domElement);
+  ctl.target.copy(sb.center); ctl.enableDamping = true;
+  const slider = document.getElementById("cut") as HTMLInputElement | null;
+  if (slider) {
+    slider.min = String(p.bounds.min[1]); slider.max = String(p.bounds.max[1]); slider.value = slider.max;
+    slider.oninput = async () => {
+      const at = Number(slider.value), next = new SceneBuilder();
+      await next.load(p, at >= p.bounds.max[1] ? undefined : { axis: "y", at });
+      sb = next;
+    };
+  }
+  const resize = () => { gl.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); };
+  addEventListener("resize", resize); resize();
+  const sky = skyTexture();
+  gl.setAnimationLoop(() => { ctl.update(); sb.scene.background = sky; gl.render(sb.scene, cam); });
+}
+
+(window as any).VC = { run, viewer, SceneBuilder, Renderer, THREE };

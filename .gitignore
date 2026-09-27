@@ -1,0 +1,10 @@
+.scratch/
+node_modules/
+dist/
+bench/runs/**/model.json
+bench/runs/**/final-model.json
+bench/runs/**/viewer.html
+bench/runs/**/transcript.jsonl
+bench/runs/**/*.err
+bench/runs/**/work/
+voxel-runs/

@@ -1,0 +1,208 @@
+// VoxelCraft MCP 服务：voxel_start / voxel_build / voxel_render / voxel_finish
+// 每个 run 的状态落盘在 <runsRoot>/<run_id>/run.json；迭代预算、失败次数、墙钟、停滞检测都在服务端强制执行。
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { z } from "zod";
+import { VoxelWorld, type ModelData } from "./core/world.js";
+import { hasVanillaTextures, fetchVanillaTextures } from "./textures/fetch-vanilla.js";
+import { render } from "./render/headless.js";
+import { runScript } from "./runner/sandbox.js";
+import { writeViewer } from "./viewer/viewer.js";
+
+const RUNS = resolve(process.env.VOXELCRAFT_RUNS ?? join(process.cwd(), "voxel-runs"));
+const LIMITS = { defaultIter: 6, maxIter: 10, maxFailures: 4, rendersPerIter: 3, wallMinutes: Number(process.env.VOXELCRAFT_WALL_MINUTES ?? 30) };
+
+interface IterRec { iter: number; blocks: number; issues: number; changed: number; ratio: number }
+interface RunState {
+  id: string; name: string; prompt: string; created: number; maxIterations: number;
+  iteration: number; failures: number; rendersThisIter: number; stagnantStreak: number;
+  finished: boolean; history: IterRec[]; lastModel?: string;
+}
+
+const runDir = (id: string) => join(RUNS, id);
+function load(id: string): RunState {
+  const p = join(runDir(id), "run.json");
+  if (!existsSync(p)) throw new Error(`run_id 不存在: ${id}。先调用 voxel_start`);
+  return JSON.parse(readFileSync(p, "utf8"));
+}
+const save = (s: RunState) => writeFileSync(join(runDir(s.id), "run.json"), JSON.stringify(s, null, 1));
+
+/** 预算检查：返回拒绝原因或 null */
+function budgetError(s: RunState, forBuild: boolean): string | null {
+  if (s.finished) return "该 run 已 finish，不能再修改。如需继续请 voxel_start 新 run。";
+  if ((Date.now() - s.created) / 60000 > LIMITS.wallMinutes) return `已超过 ${LIMITS.wallMinutes} 分钟墙钟上限。请立即调用 voxel_finish 定稿。`;
+  if (forBuild && s.iteration >= s.maxIterations) return `迭代预算已用尽（${s.iteration}/${s.maxIterations}）。请立即调用 voxel_finish 定稿，不要再构建。`;
+  if (forBuild && s.failures >= LIMITS.maxFailures) return `脚本失败次数已达上限（${LIMITS.maxFailures}）。请用最后一次成功的结果调用 voxel_finish。`;
+  return null;
+}
+
+function diffModels(prev: ModelData | null, next: ModelData) {
+  if (!prev) return { added: next.count, removed: 0, changed: 0 };
+  const a = VoxelWorld.fromModel(prev), b = VoxelWorld.fromModel(next);
+  let added = 0, removed = 0, changed = 0;
+  for (const [k, id] of b.blocks) {
+    const o = a.blocks.get(k);
+    if (o === undefined) added++; else if (a.palette[o] !== b.palette[id]) changed++;
+  }
+  for (const k of a.blocks.keys()) if (!b.blocks.has(k)) removed++;
+  return { added, removed, changed };
+}
+
+/** 缩进 JSON，但纯数值/字符串数组保持一行，省 token */
+const compact = (o: unknown) => JSON.stringify(o, null, 1).replace(/\[\s+([^\[\]{}]*?)\s+\]/g, (_, inner: string) => `[${inner.replace(/\s*\n\s*/g, " ")}]`);
+const text = (o: unknown) => ({ type: "text" as const, text: typeof o === "string" ? o : compact(o) });
+const image = (buf: Buffer) => ({ type: "image" as const, data: buf.toString("base64"), mimeType: "image/jpeg" });
+const fail = (msg: string) => ({ content: [text(msg)], isError: true });
+
+async function ensureTextures() {
+  if (!hasVanillaTextures()) { try { await fetchVanillaTextures(); } catch { /* 回退为程序化颜色 */ } }
+}
+
+const server = new McpServer({ name: "voxelcraft", version: "0.1.0" });
+
+server.registerTool("voxel_start", {
+  description: "开始一个体素建筑任务（run）。返回 run_id、脚本路径与迭代预算。每个建筑任务只调用一次。",
+  inputSchema: {
+    name: z.string().describe("简短英文名，如 kiyomizu"),
+    prompt: z.string().describe("用户的建筑需求原文"),
+    max_iterations: z.number().int().min(1).max(LIMITS.maxIter).optional().describe(`成功构建次数上限，默认 ${LIMITS.defaultIter}，最大 ${LIMITS.maxIter}`),
+  },
+}, async ({ name, prompt, max_iterations }) => {
+  await ensureTextures();
+  const ts = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32)}-${ts}`;
+  mkdirSync(runDir(id), { recursive: true });
+  const s: RunState = { id, name, prompt, created: Date.now(), maxIterations: max_iterations ?? LIMITS.defaultIter, iteration: 0, failures: 0, rendersThisIter: 0, stagnantStreak: 0, finished: false, history: [] };
+  save(s);
+  return { content: [text({
+    run_id: id, script_path: join(runDir(id), "build.js"),
+    budget: { iterations: s.maxIterations, script_failures: LIMITS.maxFailures, extra_renders_per_iteration: LIMITS.rendersPerIter, wall_minutes: LIMITS.wallMinutes },
+    next: "用 Write 把建筑脚本写到 script_path，再调用 voxel_build({run_id, script_path})。之后每轮用 Edit 修改该文件再构建。",
+  })] };
+});
+
+server.registerTool("voxel_build", {
+  description: "执行建筑脚本（JS，使用 DSL），返回诊断 JSON 与四视图合图（正/侧/顶正交 + 透视）。每次成功构建消耗 1 次迭代预算。",
+  inputSchema: {
+    run_id: z.string(),
+    script_path: z.string().optional().describe("脚本文件路径（推荐：用 Edit 增量修改）"),
+    script: z.string().optional().describe("或直接传脚本源码"),
+    render: z.boolean().optional().describe("是否返回四视图，默认 true"),
+  },
+}, async ({ run_id, script_path, script, render: doRender }) => {
+  let s: RunState;
+  try { s = load(run_id); } catch (e: any) { return fail(e.message); }
+  const why = budgetError(s, true);
+  if (why) return fail(why);
+  const src = script ?? (script_path && existsSync(script_path) ? readFileSync(script_path, "utf8") : null);
+  if (!src) return fail("需要 script 或存在的 script_path");
+
+  const iterNo = s.iteration + 1, attempt = `iter-${iterNo}` + (s.failures ? `-try${s.failures}` : "");
+  const dir = join(runDir(run_id), attempt);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "script.js"), src);
+  const r = await runScript(join(dir, "script.js"), dir);
+  if (!r.ok || r.report.fatal) {
+    s.failures++; save(s);
+    const f = r.ok ? r.report.fatal : { message: r.error };
+    return fail(compact({ error: "脚本执行失败（不消耗迭代预算，但计入失败次数）", ...f, issues: r.report?.issues?.slice(0, 10), failures: `${s.failures}/${LIMITS.maxFailures}` }));
+  }
+  const model: ModelData = JSON.parse(readFileSync(join(dir, "model.json"), "utf8"));
+  const prev: ModelData | null = s.lastModel && existsSync(s.lastModel) ? JSON.parse(readFileSync(s.lastModel, "utf8")) : null;
+  const diff = diffModels(prev, model);
+  const ratio = model.count ? (diff.added + diff.removed + diff.changed) / model.count : 0;
+  const a = r.report.analysis;
+  const issueCount = r.report.issues.length + (a.floating.blocks ? 1 : 0) + (a.pillars.ungrounded ? 1 : 0);
+  const last = s.history[s.history.length - 1];
+  s.stagnantStreak = last && ratio < 0.005 && issueCount >= last.issues ? s.stagnantStreak + 1 : 0;
+  s.iteration = iterNo; s.rendersThisIter = 0; s.lastModel = join(dir, "model.json");
+  s.history.push({ iter: iterNo, blocks: model.count, issues: issueCount, changed: diff.added + diff.removed + diff.changed, ratio: Math.round(ratio * 1000) / 1000 });
+  save(s);
+
+  const remaining = s.maxIterations - s.iteration;
+  const stagnant = s.stagnantStreak >= 2;
+  const summary = {
+    iteration: `${s.iteration}/${s.maxIterations}`, remaining,
+    blocks: model.count, terrain_blocks: a.terrainCount, building: a.building, bbox: a.bounds,
+    palette_top: a.paletteTop.slice(0, 8),
+    issues: r.report.issues.slice(0, 12),
+    floating: a.floating.blocks ? a.floating : undefined,
+    pillars: a.pillars, symmetry: a.symmetry,
+    diff: { ...diff, ratio: Math.round(ratio * 1000) / 1000 },
+    logs: r.report.logs.length ? r.report.logs : undefined,
+    exec_ms: r.report.execMs,
+    ...(stagnant ? { stagnant: true } : {}),
+    next: stagnant ? "连续两轮几乎没有变化且问题未减少：停止迭代，立即调用 voxel_finish。"
+      : remaining === 0 ? "预算已用完：立即调用 voxel_finish。"
+      : remaining === 1 ? "只剩最后 1 次构建：只修最重要的问题，之后必须 finish。"
+      : "对照图片与 issues 列出本轮最多 3 条修改目标，再 Edit 脚本并 voxel_build；已满意则 voxel_finish。",
+  };
+  const content: any[] = [text(summary)];
+  if (doRender !== false) {
+    try {
+      const img = await render(model, { kind: "sheet", title: `${s.name}  iter ${s.iteration}/${s.maxIterations}  ${model.count} blocks` });
+      writeFileSync(join(dir, "sheet.jpg"), img);
+      content.push(image(img));
+    }
+    catch (e: any) { content.push(text(`渲染失败: ${e.message}`)); }
+  }
+  return { content };
+});
+
+server.registerTool("voxel_render", {
+  description: "对最近一次成功构建补充渲染：单视图放大、剖面、或自定义角度透视。每轮迭代最多 3 次。",
+  inputSchema: {
+    run_id: z.string(),
+    kind: z.enum(["sheet", "single", "beauty"]).optional().describe("sheet=多视图合图, single=单视图大图, beauty=成品透视"),
+    views: z.array(z.enum(["front", "back", "east", "west", "top", "iso", "iso_nw"])).optional(),
+    section: z.object({ axis: z.enum(["x", "y", "z"]), at: z.number().int() }).optional().describe("剖切：y 只画 y<=at；x 只画 x>=at；z 只画 z<=at"),
+    yaw: z.number().optional().describe("beauty 视角方位角（度），45=东南，-45=西南，135=东北"),
+    pitch: z.number().optional().describe("beauty 俯角（度）"),
+  },
+}, async ({ run_id, kind, views, section, yaw, pitch }) => {
+  let s: RunState;
+  try { s = load(run_id); } catch (e: any) { return fail(e.message); }
+  const why = budgetError(s, false);
+  if (why) return fail(why);
+  if (!s.lastModel) return fail("还没有成功的构建");
+  if (s.rendersThisIter >= LIMITS.rendersPerIter) return fail(`本轮补充渲染已达上限（${LIMITS.rendersPerIter}）。请修改脚本后重新 voxel_build，或 voxel_finish。`);
+  s.rendersThisIter++; save(s);
+  const model = JSON.parse(readFileSync(s.lastModel, "utf8"));
+  try {
+    const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
+    return { content: [text({ renders_left_this_iteration: LIMITS.rendersPerIter - s.rendersThisIter }), image(img)] };
+  } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
+});
+
+server.registerTool("voxel_finish", {
+  description: "定稿：生成成品渲染图 final.jpg 与可交互 viewer.html，并结束该 run。",
+  inputSchema: {
+    run_id: z.string(),
+    summary: z.string().describe("一两句话说明最终结果与已知不足"),
+    self_score: z.number().min(0).max(10).describe("对照需求的自评分 0-10"),
+  },
+}, async ({ run_id, summary, self_score }) => {
+  let s: RunState;
+  try { s = load(run_id); } catch (e: any) { return fail(e.message); }
+  if (s.finished) return fail("该 run 已经 finish 过");
+  if (!s.lastModel) { s.finished = true; save(s); return fail("没有任何成功构建，run 已关闭"); }
+  const dir = runDir(run_id), model: ModelData = JSON.parse(readFileSync(s.lastModel, "utf8"));
+  copyFileSync(s.lastModel, join(dir, "final-model.json"));
+  const content: any[] = [];
+  try {
+    const img = await render(model, { kind: "beauty", width: 1600, height: 1000, title: `${s.name} — ${model.count} blocks` });
+    writeFileSync(join(dir, "final.jpg"), img);
+    const img2 = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: -135, title: `${s.name} (north-west)` });
+    writeFileSync(join(dir, "final-nw.jpg"), img2);
+    content.push(image(img));
+  } catch (e: any) { content.push(text(`成品渲染失败: ${e.message}`)); }
+  writeViewer(model, join(dir, "viewer.html"), s.name);
+  s.finished = true; save(s);
+  writeFileSync(join(dir, "result.json"), JSON.stringify({ id: s.id, summary, self_score, iterations: s.iteration, failures: s.failures, history: s.history, blocks: model.count }, null, 1));
+  content.unshift(text({ finished: true, final_image: join(dir, "final.jpg"), viewer: join(dir, "viewer.html"), iterations_used: s.iteration, history: s.history }));
+  return { content };
+});
+
+await server.connect(new StdioServerTransport());
