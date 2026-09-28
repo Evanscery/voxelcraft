@@ -1,0 +1,2 @@
+{ "name": "kiyomizu", "title": "T3 清水寺（自造地形，回归）", "maxIter": 6,
+  "keys": { "roof": "屋顶", "kakezukuri": "懸造", "proportion": "比例", "terrain": "地形", "detail": "细节" } }

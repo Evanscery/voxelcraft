@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { spawn } from "node:child_process";
 import { z } from "zod";
 import { VoxelWorld, type ModelData } from "./core/world.js";
 import { hasVanillaTextures, fetchVanillaTextures } from "./textures/fetch-vanilla.js";
@@ -26,6 +27,8 @@ interface RunState {
   finished: boolean; history: IterRec[]; lastModel?: string;
   /** 场地文件（预载的真实地形） */
   site?: string;
+  /** 已请求过评论的迭代号（每轮最多一次） */
+  critiqued?: number;
 }
 
 const runDir = (id: string) => join(RUNS, id);
@@ -212,6 +215,55 @@ server.registerTool("voxel_render", {
     const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, focus, clip: clipFor(focus, s.site ? (kind === "beauty" ? 40 : 20) : undefined), panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
     return { content: [text({ renders_left_this_iteration: LIMITS.rendersPerIter - s.rendersThisIter }), image(img)] };
   } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
+});
+
+// 独立评论员：另起一个只能读图的 claude 会话，只看图和需求挑毛病（弥补自评偏松）。VOXELCRAFT_CRITIQUE=0 关闭
+if (process.env.VOXELCRAFT_CRITIQUE !== "0") server.registerTool("voxel_critique", {
+  description: "请一位独立的建筑评论员只看最近一次构建的渲染图（两张成品视角 + 四视图）和需求原文，指出最影响观感的问题并严格打分。每轮迭代最多 1 次，不消耗构建预算，约需 1–2 分钟。建议在自认为接近完成、或不确定下一步改什么时使用。",
+  inputSchema: {
+    run_id: z.string(),
+    focus: z.string().optional().describe("希望评论员特别关注的方面（可选），如「屋顶曲线」「与山坡的衔接」"),
+  },
+}, async ({ run_id, focus }) => {
+  let s: RunState;
+  try { s = load(run_id); } catch (e: any) { return fail(e.message); }
+  const why = budgetError(s, false);
+  if (why) return fail(why);
+  if (!s.lastModel) return fail("还没有成功的构建");
+  if (s.critiqued === s.iteration) return fail("本轮已经请求过评论。请根据意见修改并重新 voxel_build 后再请求。");
+  s.critiqued = s.iteration; save(s);
+  const iterDir = dirname(s.lastModel), model: ModelData = JSON.parse(readFileSync(s.lastModel, "utf8"));
+  const focusBox = focusFor(s.lastModel), clip = clipFor(focusBox, s.site ? 40 : undefined);
+  const imgs = [join(iterDir, "critic-se.jpg"), join(iterDir, "critic-nw.jpg"), join(iterDir, "sheet.jpg")];
+  try {
+    writeFileSync(imgs[0], await render(model, { kind: "beauty", width: 1400, height: 900, focus: focusBox, clip }));
+    writeFileSync(imgs[1], await render(model, { kind: "beauty", width: 1400, height: 900, yaw: -135, focus: focusBox, clip }));
+  } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
+  const metrics = existsSync(join(iterDir, "build.json")) ? JSON.parse(readFileSync(join(iterDir, "build.json"), "utf8")).analysis?.site : undefined;
+  const prompt = [
+    "你是一位严格、直言不讳的建筑评论员，同时精通 Minecraft 建筑。下面是一个体素建筑的需求原文，以及它当前的渲染图。",
+    "", "【需求】", s.prompt, "",
+    `请用 Read 工具查看这些图片：${imgs.filter(existsSync).join("、")}（前两张为东南、西北方向的成品透视，第三张为正/侧/顶正交 + 透视四视图，刻度为方块坐标，+x 东、+z 南）。`,
+    metrics ? `
+【地形融合自动指标】${JSON.stringify(metrics)}（cut/fill 为挖填方块数，trees.partial 为被切成半截的树）` : "",
+    focus ? `
+建造者希望你特别关注：${focus}` : "",
+    "", "只根据图像评价（不要看任何代码或其他文件）。输出：",
+    "1. 严格打分（1–10，6=可辨认但业余，8=熟练的 MC 建筑师，10=专业作品）：轮廓与比例、结构逻辑、细节与材质、" + (s.site ? "地形融合、" : "地形与环境、") + "对需求的忠实度。",
+    "2. 最影响观感的 5 个问题，按严重程度排序，每条说清楚位置（用图中坐标或方位）和具体改法。",
+    "3. 需求里有哪些要求在图中看不到或不像。",
+    "简洁，总共不超过 400 字。",
+  ].join("\n");
+  const out = await new Promise<string>(res => {
+    const p = spawn(process.env.VOXELCRAFT_CLAUDE ?? "claude", ["-p", prompt, "--allowedTools", "Read", "--max-turns", "8", "--output-format", "text"], { cwd: iterDir, stdio: ["ignore", "pipe", "pipe"] });
+    let o = "", e = "";
+    p.stdout.on("data", d => (o += d)); p.stderr.on("data", d => (e += d));
+    const t = setTimeout(() => p.kill("SIGKILL"), 6 * 60_000);
+    p.on("exit", code => { clearTimeout(t); res(code === 0 && o.trim() ? o.trim() : `评论员调用失败（退出码 ${code}）：${e.slice(-500)}`); });
+    p.on("error", err => { clearTimeout(t); res(`评论员调用失败：${err.message}`); });
+  });
+  writeFileSync(join(iterDir, "critique.md"), out);
+  return { content: [text(out)] };
 });
 
 server.registerTool("voxel_materials", {

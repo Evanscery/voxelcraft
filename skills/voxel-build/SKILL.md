@@ -7,6 +7,7 @@ description: 用 VoxelCraft DSL 生成体素 / Minecraft 建筑并通过多视�
 
 你通过写 **JS 脚本**（调用 DSL）来生成体素建筑。不要逐个手写方块坐标，要用原语组合、循环和对称。
 工具：`voxel_start` → `voxel_build`（返回诊断 JSON + 四视图）→ 可选 `voxel_render` → `voxel_finish`。
+辅助工具（不耗预算）：`voxel_materials` 按颜色/类别检索 1.21.1 全部方块；`voxel_palette` 渲染候选材质色板，用眼睛选材；`voxel_critique` 请一位独立评论员看图挑毛病。
 
 ## 流程
 
@@ -16,7 +17,7 @@ description: 用 VoxelCraft DSL 生成体素 / Minecraft 建筑并通过多视�
    - 材质调色板：3–6 种主材质，写出具体方块 id。
    - 该建筑最有辨识度的 3 个特征，它们是评判成败的标准。
    - **需求清单**：把用户需求里每一条明确要求（颜色、尺寸、构件、环境等）逐条编号列出。
-2. `voxel_start({name, prompt})`，得到 `run_id` 和 `script_path`。
+2. `voxel_start({name, prompt, site?})`，得到 `run_id` 和 `script_path`。**需求里给了场地时必须传 `site`**，返回里会有场地摘要和高程图（见「场地任务」）。
 3. 用 Write 把完整脚本写到 `script_path`，然后调用 `voxel_build({run_id, script_path})`。
 4. **看图 + 看诊断**，按下面的「质量清单」逐项写出本轮评审，并给出严格自评分（见评分尺度）：
    - 诊断里的 `issues`、`floating`、`pillars.ungrounded` 必须清零。
@@ -36,7 +37,8 @@ description: 用 VoxelCraft DSL 生成体素 / Minecraft 建筑并通过多视�
 3. **层次与进深**：墙面退在柱/梁后面，屋檐有厚度和阴影（`fascia`、`corbels`、`overhang`），立面不是一张平板。
 4. **材质与色彩**：3–6 种主材，明暗对比清楚，有点缀色；大面积表面加入少量同色系变化（`mix`），但不要花哨成噪点。
 5. **人尺度细节**：栏杆（加 `cap` 做扶手，远看才看得见）、门窗、灯笼、台阶、檐下细节。
-6. **地形与环境**：坡度有变化、自然过渡（自动材质），有岩石露头；植被成簇、疏密有致（用 `forest`），不要排成行，也不要挡住主体。
+6. **地形与环境**：坡度有变化、自然过渡（自动材质），有岩石露头；植被成簇、疏密有致（用 `forest`），不要排成行，也不要挡住主体；近景撒 `groundCover`。
+7. **（场地任务）地形融合**：看 `site_integration` 指标与图——建筑顺着原地形落脚，挖填量适度，没有半截树，改动过的地面与周边自然衔接。
 
 ## 评分尺度（自评要严格）
 
@@ -72,7 +74,28 @@ b.tree({ at:[4,32], kind:"oak" });
 ```
 
 核心：`set / fill / clear / replace / line / cylinder / ellipsoid / with / symmetric / repeat / range / mix / noise / groundY / get / log`
-构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / corbels / roof / foundation / terrain / tree / forest`
+构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / corbels / roof / bridge / foundation / terrain / tree / forest / groundCover`
+曲线：`profile / cliffProfile`；场地：`siteY / slopeAt / siteInfo / grade / excavate / embank / clearVegetation / retainingWall`
+
+## 场地任务（在给定的真实地形上建造）
+
+`voxel_start({..., site:"mountain-1"})` 会把一块从 Minecraft 世界裁出的真实地形（128×128，局部坐标 x,z ∈ [0,127]，y 是真实高度，常在 60–130）预载为地形方块，**不要再用 `terrain()` 另造地形**。返回：
+- 场地摘要：地面高程范围、四边平均高度与下坡方向（`downhill`，视野开阔的一侧）、坡度分布、树木与水体覆盖、`flatCandidates`（平缓候选区，含高程范围）。
+- 高程图：色带 + 等高线（4 格一条，16 格加粗），红框为平缓候选区 F1…，坐标网格每 16 格。
+
+做法：
+1. **选址**：对照需求在图上选位置和朝向。例如舞台类建筑应建在坡面上、面向下坡方向、背靠山体；聚落和院落选平缓处。在设计说明里写出选址理由和建筑占地坐标。
+2. **读地形**：脚本里用 `siteY(x,z)`（原地面高度，不含树和水）和 `slopeAt(x,z)`（坡度）来算柱高、台基、台阶长度，**不要猜高度**。例如柱子 `bottom:"ground"` 会自动落地；平台高度可取 `siteY` 在占地范围的最大值 + 若干。
+3. **场地处理**（尽量少动土，顺应地形）：
+   - `b.clearVegetation({rect, margin})`：先清掉建筑占地内的树（整棵清除，不会留半截）。
+   - `b.grade({rect, y, blend})`：平整台地，外圈 `blend` 格自然过渡；`b.excavate` 只挖、`b.embank` 只填。
+   - `b.retainingWall({path, top})`：高差大的台地边缘用挡土墙，比一大片填方自然。
+   - 坡地上优先用**吊脚柱 / 舞台造 / 台基随坡跌落**，而不是把山削平。
+4. **检查 `site_integration`**（voxel_build 返回）：
+   - `cut` / `fill`：挖方、填方方块数，`earthworkPerFootprint` > 3 说明大挖大填。
+   - `changedPct`：地形改动面积占比。
+   - `trees.partial`：被建筑切成半截的树，**必须为 0**。有的话用 `clearVegetation` 清掉，或挪开建筑。
+5. 四视图和 beauty 图会自动只画建筑周边的地形。最后的 `voxel_finish` 另有一张整块场地的鸟瞰图。
 
 ## 构图
 
@@ -93,7 +116,9 @@ b.tree({ at:[4,32], kind:"oak" });
 
 - 细的横向构件（贯、檩、栏杆扶手）用 `_slab` 更通透；粗的承重构件用 `_log` / `stripped_*_log`，也可以用 size:2 的粗柱。
 - 格构不宜过密，否则远看像实心木箱。层距一般 4–6 格，并确认透过格构能看见后面的柱子。
-- 屋檐三件套：`overhang` 深出檐 + `fascia` 檐口线 + 墙顶下方的 `corbels`。
+- 屋檐三件套：`overhang` 深出檐 + `fascia` 檐口线 + 墙顶下方的 `corbels`。再加 `rafters:true` 椽子，檐下更有层次。
+- **东亚屋顶一定要设 `style`（举折）**：`japanese`（日式寺社）/ `tang`、`song`（舒展）/ `ming`、`qing`（高耸）。屋面会由缓到陡连续变化，不再是一个斜面；再配 `cornerLift:1~3` 起翘翼角。
+- 栏杆用 `style:"balustrade"`（有望柱和扶手），柱子加 `base` 础石，大面积地板用 `pattern` 做铺向或镶边，斗栱用 `corbels({style:"bracket", every:3~5})`。
 - 地形先用函数塑形，默认的自动材质会处理草、土、岩的过渡，植被用 `forest` 撒。塑形要点：
   - 用 `fbm(x,z,scale)` 加起伏，别让平台是一块完全平整的方块。
   - 用 `smoothstep` 把坡顶、坡脚做圆，避免直角转折。

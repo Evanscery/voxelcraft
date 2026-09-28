@@ -1,0 +1,2 @@
+{ "name": "kiyomizu", "title": "T1 清水寺 @ mountain-1（地形融合）", "site": "mountain-1", "maxIter": 6,
+  "keys": { "roof": "屋顶", "kakezukuri": "懸造", "proportion": "比例", "integration": "地形融合", "detail": "细节" } }

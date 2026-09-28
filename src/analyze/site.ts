@@ -1,10 +1,10 @@
 // 地形融合指标：与原始场地对比，统计挖填方、地形改动面积、被砍成半截的树、建筑占地。
 import { parseState } from "../core/state.js";
-import { key, unkey, VoxelWorld } from "../core/world.js";
+import { unkey, VoxelWorld } from "../core/world.js";
 import type { Dsl } from "../dsl/index.js";
 import { currentGround } from "../site/ops.js";
+import { isLeaf, isLog, segmentTrees } from "../site/trees.js";
 
-const isVeg = (n: string) => /(_log|_wood|_leaves)$/.test(n);
 
 export interface SiteMetrics {
   cut: number; fill: number; maxCut: number; maxFill: number;
@@ -32,32 +32,23 @@ export function siteMetrics(b: Dsl): SiteMetrics | undefined {
   // 建筑占地
   const cols = new Set<number>();
   for (const k of b.world.blocks.keys()) if (!b.meta.terrain.has(k)) { const [x, , z] = unkey(k); cols.add(x * 65536 + z); }
-  // 原始树木：原木 + 树叶按 26 邻域连通成团，每团算一棵（或一丛）树
+  // 原始树木：按树干分割（树冠连片也能分开），逐棵检查还剩多少
   const orig = VoxelWorld.fromModel(s.data.model);
   const veg = new Map<number, string>();
-  for (const [k, id] of orig.blocks) { const st = orig.palette[id]; if (isVeg(parseState(st).name)) veg.set(k, st); }
-  const seen = new Set<number>();
+  for (const [k, id] of orig.blocks) { const n = parseState(orig.palette[id]).name; if (isLog(n) || isLeaf(n)) veg.set(k, orig.palette[id]); }
+  const vegNames = new Map([...veg].map(([k, st]) => [k, parseState(st).name]));
+  const alive = (k: number) => { const id = b.world.blocks.get(k); return id !== undefined && b.meta.terrain.has(k) && b.world.palette[id] === veg.get(k); };
   let original = 0, removedWhole = 0, partial = 0;
   const samples: number[][] = [];
-  for (const start of veg.keys()) {
-    if (seen.has(start)) continue;
-    const comp: number[] = [start]; seen.add(start);
-    let hasLog = false;
-    for (let i = 0; i < comp.length; i++) {
-      const [x, y, z] = unkey(comp[i]);
-      if (/_log|_wood/.test(veg.get(comp[i])!)) hasLog = true;
-      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
-        const k = key(x + dx, y + dy, z + dz);
-        if (veg.has(k) && !seen.has(k)) { seen.add(k); comp.push(k); }
-      }
-    }
-    if (!hasLog || comp.length < 4) continue;
+  for (const t of segmentTrees(vegNames)) {
+    if (t.logs.length + t.leaves.length < 4) continue;
     original++;
-    let left = 0;
-    for (const k of comp) { const id = b.world.blocks.get(k); if (id !== undefined && b.meta.terrain.has(k) && b.world.palette[id] === veg.get(k)) left++; }
-    if (left === 0) removedWhole++;
-    // 剩下 10%–95%：被建筑或挖方切成了半截
-    else if (left < comp.length * 0.95 && left > comp.length * 0.1) { partial++; if (samples.length < 5) samples.push(unkey(comp[0])); }
+    const logsLeft = t.logs.filter(alive).length, leavesLeft = t.leaves.filter(alive).length;
+    const leafLoss = t.leaves.length - leavesLeft;
+    // 整棵清除：原木全没了，树叶也基本没了
+    if (logsLeft === 0 && leavesLeft <= t.leaves.length * 0.1) removedWhole++;
+    // 半截树：树干被截断、树干没了但树冠悬在空中、或树冠被切掉一块（≥6 块且 ≥15%）
+    else if (logsLeft < t.logs.length || leafLoss >= Math.max(6, t.leaves.length * 0.15)) { partial++; if (samples.length < 5) samples.push(t.base); }
   }
   const footprint = cols.size;
   return {

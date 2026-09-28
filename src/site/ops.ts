@@ -3,6 +3,8 @@
 import { parseState } from "../core/state.js";
 import type { Builder, Rect, V2 } from "../dsl/builder.js";
 import { isNaturalGround, type SiteData } from "./site.js";
+import { isLeaf, isLog, segmentTrees } from "./trees.js";
+import { key, unkey } from "../core/world.js";
 
 export interface SiteState { data: SiteData; W: number; D: number; ops: { op: string; cut: number; fill: number; trees?: number }[] }
 
@@ -81,7 +83,7 @@ export function reshape(b: B, o: ReshapeOptions, mode: "both" | "cut" | "fill", 
       }
       let slope = 0;
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) slope = Math.max(slope, to - groundAt(x + dx, z + dz));
-      const top = o.surface ?? (slope >= 3 ? (b.noise(x, z, 6, 11) < 0.55 ? "stone" : "andesite") : slope >= 2 ? "coarse_dirt" : "grass_block");
+      const top = o.surface ?? (slope >= 3 ? (b.noise(x, z, 6, 11) < 0.55 ? "stone" : "andesite") : "grass_block");
       const sub = o.sub ?? (slope >= 3 ? "stone" : "dirt");
       for (let y = Math.min(from + 1, to); y <= to; y++) {
         if (y > from) fill++;
@@ -100,38 +102,34 @@ export function reshape(b: B, o: ReshapeOptions, mode: "both" | "cut" | "fill", 
  * 半棵树会被融合指标记为问题，所以按整棵清除。返回清掉的树数量。
  */
 export function clearVegetation(b: B, o: { rect: Rect; margin?: number; plants?: boolean }) {
-  const [[x1, z1], [x2, z2]] = norm(o.rect), m = o.margin ?? 2;
-  const seen = new Set<string>();
-  let trees = 0, removed = 0;
-  for (let x = x1 - m; x <= x2 + m; x++) for (let z = z1 - m; z <= z2 + m; z++) {
-    const g = currentGround(b, x, z);
-    if (g === null) continue;
-    const base = b.get([x, g + 1, z]);
-    if (!base || !b.isTerrainAt([x, g + 1, z])) continue;
-    const n = nameOf(base);
-    if (/_log$|_wood$|_stem$/.test(n) && !seen.has(`${x},${g + 1},${z}`)) {
-      // 从树干出发，沿原木/树叶（含斜向）泛洪，限制在树干周围 9 格内
-      const stack: [number, number, number][] = [[x, g + 1, z]];
-      seen.add(`${x},${g + 1},${z}`);
-      while (stack.length) {
-        const [px, py, pz] = stack.pop()!;
-        b.asTerrain(() => b.set([px, py, pz], null)); removed++;
-        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
-          const q: [number, number, number] = [px + dx, py + dy, pz + dz], k = q.join(",");
-          if (seen.has(k) || Math.abs(q[0] - x) > 9 || Math.abs(q[2] - z) > 9 || q[1] <= g) continue;
-          const s = b.get(q);
-          if (!s || !b.isTerrainAt(q) || !isVeg(nameOf(s))) continue;
-          seen.add(k); stack.push(q);
-        }
-      }
-      trees++;
-    } else if (o.plants !== false && x >= x1 && x <= x2 && z >= z1 && z <= z2) {
-      for (let y = g + 1; y <= g + 2; y++) {
-        const s = b.get([x, y, z]);
-        if (s && b.isTerrainAt([x, y, z]) && isPlant(nameOf(s))) { b.asTerrain(() => b.set([x, y, z], null)); removed++; }
-      }
+  const [[x1, z1], [x2, z2]] = norm(o.rect), m = o.margin ?? 2, R = 10;
+  // 在范围外扩 R 格内收集地形上的原木与树叶，按树干分割；树根在范围内的树整棵清除（只清属于它的树叶）
+  const veg = new Map<number, string>();
+  for (let x = x1 - m - R; x <= x2 + m + R; x++) for (let z = z1 - m - R; z <= z2 + m + R; z++) {
+    for (let y = b.minY; y <= b.maxY; y++) {
+      const s = b.get([x, y, z]);
+      if (!s) continue;
+      const n = nameOf(s);
+      if ((isLog(n) || isLeaf(n)) && b.isTerrainAt([x, y, z])) veg.set(key(x, y, z), n);
     }
   }
+  let trees = 0, removed = 0;
+  b.asTerrain(() => {
+    for (const t of segmentTrees(veg)) {
+      const [bx, , bz] = t.base;
+      if (bx < x1 - m || bx > x2 + m || bz < z1 - m || bz > z2 + m) continue;
+      for (const k of [...t.logs, ...t.leaves]) { b.set(unkey(k), null); removed++; }
+      trees++;
+    }
+    if (o.plants !== false) for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) {
+      const g = currentGround(b, x, z);
+      if (g === null) continue;
+      for (let y = g + 1; y <= g + 2; y++) {
+        const s = b.get([x, y, z]);
+        if (s && b.isTerrainAt([x, y, z]) && isPlant(nameOf(s))) { b.set([x, y, z], null); removed++; }
+      }
+    }
+  });
   b.site?.ops.push({ op: "clearVegetation", cut: 0, fill: 0, trees });
   return { trees, removed };
 }

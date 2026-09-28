@@ -156,6 +156,22 @@ b.terrain({ rect, height: (x, z) => 20 + cliff(z - 30) + fbm(x, z, 20, 3) * 2 })
 ### `groundCover({rect, density=0.18, kinds?, mask?, avoid?, seed?})`
 地被：在地形的草方块上撒草丛、蕨、高草、花和一格高的叶子灌木，默认成片分布。**近景细节非常重要**：大片纯草方块显得空和假，地形做完后通常都应调一次。`kinds` 如 `{short_grass:10, fern:3, tall_grass:2, bush:1, poppy:0.5}`，两格高的植物自动放上下两半。返回放置数量。
 
+## 场地（voxel_start 传入 site 时可用）
+
+场地方块已预载为地形（局部坐标 x∈[0,W)、z∈[0,D)，y 为真实高度）。
+
+| 函数 | 说明 |
+|---|---|
+| `siteY(x,z)` / `b.siteY` | 原始地面高度（不含树、草、水；不受之后改动影响） |
+| `slopeAt(x,z,r=2)` | 原始坡度：半径 r 内最大高差 / 距离（格/格）。≤0.5 平缓，1 约 45°，≥2 陡崖 |
+| `b.siteInfo()` | `{size:[W,D], ground:{min,max}}` |
+| `b.grade({rect, y, blend=4, surface?, sub?})` | 平整：rect 内挖填到 y（常数或 `(x,z)=>y`），外圈 blend 格按 smoothstep 过渡回原地面；地表按坡度自动选草/砂土/岩石。返回 `{cut, fill, columns}` |
+| `b.excavate({...})` / `b.embank({...})` | 同 grade，但只挖 / 只填 |
+| `b.clearVegetation({rect, margin=2, plants=true})` | 清除范围内整棵树（从树干泛洪清掉原木和树叶）和地表植物，返回 `{trees, removed}` |
+| `b.retainingWall({path, top, block="stone_bricks", cap?})` | 挡土墙：沿折线从地面砌到 top（常数或函数） |
+
+`voxel_build` 返回的 `site_integration`：`cut / fill / maxCut / maxFill`（方块数、最大深度），`changedColumns / changedPct`（地面有改动的列），`footprint`（建筑占地列数），`earthworkPerFootprint`，`trees:{original, removedWhole, partial}`（partial = 被切成半截的树）。
+
 ## 自动检查（voxel_build 返回）
 
 - `issues`：未知方块（附候选）、非法属性、找不到地面等，带脚本行号。
