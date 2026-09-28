@@ -94,3 +94,15 @@ export function bakeState(name: string, props: Props): Baked | null {
   }
   return { quads, empty: quads.length === 0 };
 }
+
+/** 从 blockstate 推出每个属性的合法取值（variants 键与 multipart 条件的并集） */
+export function propDomain(name: string): Record<string, string[]> | null {
+  const bs = readJson(join(blockstatesDir(), `${name}.json`));
+  if (!bs) return null;
+  const dom: Record<string, Set<string>> = {};
+  const add = (k: string, v: string) => { for (const x of String(v).split("|")) (dom[k] ??= new Set()).add(x); };
+  const walk = (w: any) => { if (!w) return; if (w.OR) return w.OR.forEach(walk); if (w.AND) return w.AND.forEach(walk); for (const [k, v] of Object.entries(w)) add(k, v as string); };
+  if (bs.variants) for (const key of Object.keys(bs.variants)) if (key) for (const kv of key.split(",")) { const [k, v] = kv.split("="); add(k, v); }
+  if (bs.multipart) for (const p of bs.multipart) walk(p.when);
+  return Object.fromEntries(Object.entries(dom).map(([k, v]) => [k, [...v]]));
+}

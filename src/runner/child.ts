@@ -3,7 +3,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
-import { isKnownBlock, suggestBlocks } from "../core/textures.js";
+import { isKnownBlock, suggestBlocks, texturesAvailable } from "../core/textures.js";
+import { propDomain } from "../render/models.js";
 import { Dsl } from "../dsl/index.js";
 import { BuildLimitError, scriptLine } from "../dsl/builder.js";
 import { analyze } from "../analyze/checks.js";
@@ -13,7 +14,7 @@ const src = readFileSync(scriptPath, "utf8")
   .replace(/^\s*export\s+default\s+[^;\n]*;?/m, "")
   .replace(/^\s*import\s.*$/gm, "");
 
-const b = new Dsl({ isKnown: isKnownBlock, suggest: n => suggestBlocks(n) });
+const b = new Dsl({ isKnown: isKnownBlock, suggest: n => suggestBlocks(n), domain: n => (texturesAvailable() ? propDomain(n) : null) });
 const t0 = Date.now();
 let fatal: { message: string; line?: number } | null = null;
 const context = vm.createContext({

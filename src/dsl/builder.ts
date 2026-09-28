@@ -10,7 +10,11 @@ export type Rect = [V2, V2];
 /** 方块参数：字符串 "spruce_stairs[facing=east]"，或按坐标返回字符串的函数（用于混搭材质） */
 export type BlockArg = string | ((x: number, y: number, z: number) => string | null);
 
-export interface Validator { isKnown(name: string): boolean; suggest(name: string): string[] }
+export interface Validator {
+  isKnown(name: string): boolean; suggest(name: string): string[];
+  /** 该方块各属性的合法取值（来自原版 blockstate）；没有时退回内置表 */
+  domain?(name: string): Record<string, string[]> | null;
+}
 export interface BuildIssue { type: string; message: string; line?: number; count?: number; samples?: V3[] }
 export interface PillarMeta { x: number; z: number; bottom: number; top: number; size: number }
 
@@ -58,10 +62,6 @@ export class Builder {
         const info = blockInfo(st.name);
         const props = { ...defaultProps(st.name), ...st.props };
         if (info.shape === "leaves") props.persistent ??= "true";
-        const dom = PROP_DOMAIN[info.shape];
-        for (const [k, v] of Object.entries(st.props)) {
-          if (dom && dom[k] && !dom[k].includes(v)) this.issue("bad_prop", `${st.name} 的属性 ${k}=${v} 非法，可选: ${dom[k].join("/")}`);
-        }
         r = { name: st.name, props };
       }
     } catch (e: any) {
@@ -69,6 +69,27 @@ export class Builder {
     }
     this.resolved.set(block, r);
     return r;
+  }
+
+  /** 校验属性（原版 blockstate 定义的属性与取值）：非法的属性去掉、非法取值退回默认，并记录问题 */
+  private propCache = new Map<string, Props>();
+  private checkProps(name: string, props: Props): Props {
+    const key = `${name}|${JSON.stringify(props)}`;
+    const hit = this.propCache.get(key);
+    if (hit) return hit;
+    const real = this.validator.domain?.(name) ?? null, dom = real ?? PROP_DOMAIN[blockInfo(name).shape];
+    const out: Props = { ...props }, def = defaultProps(name);
+    for (const [k, v] of Object.entries(props)) {
+      if (real && !real[k]) {
+        if (!(k in def) && k !== "persistent") this.issue("bad_prop", `${name} 没有属性 ${k}${Object.keys(real).length ? `，可用属性: ${Object.keys(real).join("/")}` : ""}`);
+        delete out[k];
+      } else if (dom && dom[k] && !dom[k].includes(String(v))) {
+        this.issue("bad_prop", `${name} 的属性 ${k}=${v} 非法，可选: ${dom[k].join("/")}`);
+        if (def[k] !== undefined && dom[k].includes(def[k])) out[k] = def[k]; else if (dom[k].length) out[k] = dom[k][0]; else delete out[k];
+      }
+    }
+    this.propCache.set(key, out);
+    return out;
   }
 
   // ---------------------------------------------------------------- 坐标变换
@@ -135,7 +156,7 @@ export class Builder {
     const r = this.resolve(s);
     if (!r) return;
     const w = this.toWorld(x, y, z);
-    const merged = props ? { ...r.props, ...props } : r.props;
+    const merged = this.checkProps(r.name, props ? { ...r.props, ...props } : r.props);
     const st = formatState({ name: r.name, props: this.worldProps(merged) });
     if (this.world.size >= this.limit && this.world.getId(w[0], w[1], w[2]) === undefined) {
       throw new BuildLimitError(`方块数超过上限 ${this.limit}，请缩小规模`);
