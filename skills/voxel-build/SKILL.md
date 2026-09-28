@@ -91,6 +91,8 @@ b.tree({ at:[4,32], kind:"oak" });
    - `b.grade({rect, y, blend})`：平整台地，外圈 `blend` 格自然过渡；`b.excavate` 只挖、`b.embank` 只填。
    - `b.retainingWall({path, top})`：高差大的台地边缘用挡土墙，比一大片填方自然。
    - 坡地上优先用**吊脚柱 / 舞台造 / 台基随坡跌落**，而不是把山削平。
+   - **靠山一侧要坐实，架空只在下坡一侧**：主殿后部（上坡侧）用 `grade`/`excavate` 切出一级台地，让地板贴近原地面（架空 ≤ 2–3 格，或用石台基），懸造柱网只出现在向下坡伸出的舞台/前部。整座建筑都架在高柱上，读起来就是「漂浮」，评委会重罚。可以对照东、西剖面图检查：后墙脚应当接近地面。
+   - 懸造柱网要有主次：舞台下最高、最密，本堂下随坡变短，直到在台地上消失。
 4. **检查 `site_integration`**（voxel_build 返回）：
    - `cut` / `fill`：挖方、填方方块数，`earthworkPerFootprint` > 3 说明大挖大填。
    - `changedPct`：地形改动面积占比。
@@ -102,12 +104,14 @@ b.tree({ at:[4,32], kind:"oak" });
 - **场地留白适度**：地形范围一般只比建筑占地每边多出建筑尺寸的 20–35%，足以交代山坡、崖、植被的环境关系即可。场地过大，建筑在画面里就会变小，大片空地和地形剖面会抢戏。
 - 成品图按建筑本体取景，场地边缘的剖面（沙盘侧面）尽量不要是整面笔直的岩壁，可以让地形在边缘前稍稍下降、带一点起伏。
 - 主体前方（视线方向）不要种高树挡住关键构件。
+- **尺度**：动手前用真实尺寸 ×2 换算成格数（1 格 ≈ 0.5 m）并写进设计说明，完工后在四视图上量一遍。附属体（翼廊、舞台）和主体的比例比绝对尺寸更要紧：舞台要是一个宽而深的平台，不能是夹在两翼之间的窄条。
+- `voxel_finish({yaw})`：成品图对准建筑正面、最有辨识度的一侧（如清水寺的舞台）。缺省时，场地任务从下坡一侧斜 45° 拍。
 
 ## 材质与配色
 
 - `mix()` 只混**同一色调**的方块（如 `stone_bricks` + `mossy_stone_bricks`，或 `spruce_planks` + `stripped_spruce_wood`），变体占比 ≤ 20%。深浅差别大的组合（`oak_planks` + `birch_planks`）远看就是噪点。地板、墙面这类大平面宁可用单一材质。
 - 常用配色（按风格）：
-  - 日式寺社：屋面 `dark_oak`（最深的木色，近黑可换 `deepslate_tile`/`blackstone`）；柱与贯用 `stripped_spruce_log` / `spruce`；白壁 `white_concrete` / `calcite`；朱漆 `red_concrete`（鲜）/ `red_terracotta`（暗）/ `mangrove_planks`；石基 `stone_bricks` / `polished_andesite`。
+  - 日式寺社：屋面 `dark_oak`（最深的木色）；在渲染里 `dark_oak` 仍偏中褐，**桧皮葺/深褐近黑的屋面**请用 `deepslate_tile` 或 `blackstone` 作屋面主材、`dark_oak` 作封檐和翼角；柱与贯用 `stripped_spruce_log` / `spruce`；白壁 `white_concrete` / `calcite`；朱漆 `red_concrete`（鲜）/ `red_terracotta`（暗）/ `mangrove_planks`；石基 `stone_bricks` / `polished_andesite`。
   - 中式殿阁：屋面 `deepslate_tile` / `mud_brick`；朱柱 `red_concrete` / `crimson_planks`；金黄点缀 `gold_block` / `yellow_terracotta`。
   - 欧式中世纪：`cobblestone` / `stone_bricks` 墙基，`oak` / `spruce` 木框 + `white_terracotta` 填充，屋面 `spruce` / `deepslate_tile`。
 - 点缀色要放在**阳光能照到、视线正对**的地方（立面柱子、栏杆、檐口外沿），不要只放在深檐下面。

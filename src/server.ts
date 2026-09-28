@@ -300,8 +300,9 @@ server.registerTool("voxel_finish", {
     run_id: z.string(),
     summary: z.string().describe("一两句话说明最终结果与已知不足"),
     self_score: z.number().min(0).max(10).describe("对照需求的自评分 0-10"),
+    yaw: z.number().optional().describe("final.jpg 的方位角（度），应对准建筑正面/最具辨识度的一侧；45=东南，-45=西南，135=东北，-135=西北。场地任务缺省取下坡一侧的斜 45°"),
   },
-}, async ({ run_id, summary, self_score }) => {
+}, async ({ run_id, summary, self_score, yaw: frontYaw }) => {
   let s: RunState;
   try { s = load(run_id); } catch (e: any) { return fail(e.message); }
   if (s.finished) return fail("该 run 已经 finish 过");
@@ -314,7 +315,9 @@ server.registerTool("voxel_finish", {
   try {
     const focus = focusFor(s.lastModel);
     const clip = clipFor(focus, s.site ? 40 : undefined);
-    const img = await render(model, { kind: "beauty", width: 1600, height: 1000, focus, clip, title: `${s.name} — ${model.count} blocks` });
+    const downhill = s.site ? siteSummary(loadSite(s.site)).downhill : undefined;
+    const yaw0 = frontYaw ?? (downhill ? ({ north: 135, south: 45, east: 45, west: -45 } as Record<string, number>)[downhill] : undefined);
+    const img = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: yaw0, focus, clip, title: `${s.name} — ${model.count} blocks` });
     writeFileSync(join(dir, "final.jpg"), img);
     const img2 = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: -135, focus, clip, title: `${s.name} (north-west)` });
     writeFileSync(join(dir, "final-nw.jpg"), img2);
@@ -322,7 +325,7 @@ server.registerTool("voxel_finish", {
     // 场地任务再出一张全场地鸟瞰：看建筑在整座山里的位置与尺度
     if (s.site) {
       // 从下坡（视野开阔）一侧拍：建筑与身后的山体、脚下的谷地同框
-      const yaw = ({ north: 160, south: -20, east: 70, west: -110 } as Record<string, number>)[siteSummary(loadSite(s.site)).downhill] ?? 45;
+      const yaw = ({ north: 160, south: -20, east: 70, west: -110 } as Record<string, number>)[downhill!] ?? 45;
       writeFileSync(join(dir, "final-site.jpg"), await render(model, { kind: "beauty", width: 1600, height: 1000, yaw, pitch: 30, title: `${s.name} — site overview` }));
     }
   } catch (e: any) { content.push(text(`成品渲染失败: ${e.message}`)); }
