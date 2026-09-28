@@ -16,7 +16,8 @@ if (cmd === "build") {
   const t = Date.now();
   const yaw = process.env.YAW ? Number(process.env.YAW) : undefined, pitch = process.env.PITCH ? Number(process.env.PITCH) : undefined;
   const focus = process.env.FOCUS ? (([x0, y0, z0, x1, y1, z1]) => ({ min: [x0, y0, z0], max: [x1, y1, z1], margin: 0 }))(process.env.FOCUS.split(",").map(Number)) : focusFor(a);
-  const img = await render(JSON.parse(readFileSync(a, "utf8")), { kind: kind as any, views: view ? [view as any] : undefined, title: a, focus, yaw, pitch });
+  const clip = process.env.CLIP ? (([x0, y0, z0, x1, y1, z1]) => ({ min: [x0, y0, z0], max: [x1, y1, z1] }))(process.env.CLIP.split(",").map(Number)) : undefined;
+  const img = await render(JSON.parse(readFileSync(a, "utf8")), { kind: kind as any, views: view ? [view as any] : undefined, title: a, focus, yaw, pitch, clip });
   writeFileSync(b, img);
   console.log(`✓ ${b} ${(img.length / 1024).toFixed(0)}KB ${Date.now() - t}ms`);
   await closeBrowser();

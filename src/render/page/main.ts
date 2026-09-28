@@ -177,6 +177,8 @@ function focusSamples(sb: SceneBuilder, focus?: Job["focus"]): THREE.Vector3[] {
 export class Renderer {
   gl: THREE.WebGLRenderer;
   focus?: Job["focus"];
+  /** 场地模式：正交立面图裁掉「镜头与建筑之间」的地形（建筑包围盒外侧 2 格以外），否则前方山体会挡住建筑 */
+  cutFront = false;
   constructor(private sb: SceneBuilder) {
     this.gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.gl.shadowMap.enabled = true;
@@ -201,7 +203,14 @@ export class Renderer {
       ctx.fillStyle = "#eef1f4"; ctx.fillRect(0, 0, size, size);
       grid(ctx, def, this.sb, size, false);
     }
+    const f = this.focus;
+    if (ortho && this.cutFront && f && v !== "top") {
+      const P = (n: [number, number, number], c: number) => new THREE.Plane(new THREE.Vector3(...n), c);
+      this.gl.clippingPlanes = [v === "front" ? P([0, 0, -1], f.max[2] + 3) : v === "back" ? P([0, 0, 1], -(f.min[2] - 2))
+        : v === "east" ? P([-1, 0, 0], f.max[0] + 3) : P([1, 0, 0], -(f.min[0] - 2))];
+    }
     ctx.drawImage(this.draw(def, size, size, !ortho), 0, 0);
+    this.gl.clippingPlanes = [];
     if (ortho) grid(ctx, def, this.sb, size, true);
     label(ctx, section ? `${def.title} | SECTION ${section.axis}${section.axis === "y" ? "<=" : section.axis === "x" ? ">=" : "<="}${section.at}` : def.title, 8, 18, 13, "left");
     ctx.strokeStyle = "#9aa4ae"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
@@ -294,6 +303,7 @@ async function run(p: Payload, job: Job): Promise<string> {
   await sb.load(p, job.section, job.clip);
   const r = new Renderer(sb);
   r.focus = job.focus;
+  r.cutFront = !!job.clip;
   const c = job.kind === "beauty" ? r.beauty(job) : job.kind === "single" ? r.panel(job.views?.[0] ?? "iso", job.panel ?? 1000, job.section) : r.sheet(job);
   r.gl.dispose();
   return c.toDataURL("image/jpeg", job.quality ?? 0.9);
