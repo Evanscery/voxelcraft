@@ -275,35 +275,39 @@ async function run(p: Payload, job: Job): Promise<string> {
   return c.toDataURL("image/jpeg", job.quality ?? 0.9);
 }
 
-/** 交互式查看器：拖拽旋转、滚轮缩放；滑块做水平剖切 */
+/** 交互式查看器：拖拽旋转、滚轮缩放、右键平移；滑块做水平剖切。按需渲染（只在交互时重绘），静态阴影只算一次 */
 async function viewer(p: Payload, root: HTMLElement) {
   let sb = new SceneBuilder();
   await sb.load(p);
   const gl = new THREE.WebGLRenderer({ antialias: true });
   gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; gl.outputColorSpace = THREE.SRGBColorSpace;
+  gl.shadowMap.autoUpdate = false; gl.shadowMap.needsUpdate = true;
   gl.setPixelRatio(Math.min(devicePixelRatio, 2));
   root.appendChild(gl.domElement);
   const cam = new THREE.PerspectiveCamera(35, 1, 0.5, sb.radius * 20);
-  cam.position.copy(sb.center).add(new THREE.Vector3(1, 0.7, 1).normalize().multiplyScalar(sb.radius * 2.6));
+  cam.position.copy(sb.center).add(new THREE.Vector3(1, 0.7, 1).normalize().multiplyScalar(sb.radius * 2.2));
   const ctl = new OrbitControls(cam, gl.domElement);
-  ctl.target.copy(sb.center); ctl.enableDamping = true;
+  ctl.target.copy(sb.center);
+  const sky = skyTexture();
+  let queued = false;
+  const draw = () => { queued = false; sb.scene.background = sky; gl.render(sb.scene, cam); };
+  const request = () => { if (!queued) { queued = true; requestAnimationFrame(draw); } };
+  ctl.addEventListener("change", request);
   const slider = (root.querySelector("input.cut") ?? document.getElementById("cut")) as HTMLInputElement | null;
   if (slider) {
     slider.min = String(p.bounds.min[1]); slider.max = String(p.bounds.max[1]); slider.value = slider.max;
-    slider.oninput = async () => {
+    slider.onchange = async () => {
       const at = Number(slider.value), next = new SceneBuilder();
       await next.load(p, at >= p.bounds.max[1] ? undefined : { axis: "y", at });
-      sb = next;
+      sb = next; gl.shadowMap.needsUpdate = true; request();
     };
   }
   // 按容器尺寸渲染（可嵌入报告页面，也可全屏）
   const resize = () => {
     const w = root.clientWidth || innerWidth, h = root.clientHeight || innerHeight;
-    gl.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
+    gl.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); request();
   };
   addEventListener("resize", resize); resize();
-  const sky = skyTexture();
-  gl.setAnimationLoop(() => { ctl.update(); sb.scene.background = sky; gl.render(sb.scene, cam); });
 }
 
 (window as any).VC = { run, viewer, SceneBuilder, Renderer, THREE };
