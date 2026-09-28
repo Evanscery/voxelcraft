@@ -8,7 +8,7 @@ import { propDomain } from "../render/models.js";
 import { Dsl } from "../dsl/index.js";
 import { BuildLimitError, scriptLine } from "../dsl/builder.js";
 import { analyze } from "../analyze/checks.js";
-import { siteMetrics } from "../analyze/site.js";
+import { siteGrid, siteMetrics } from "../analyze/site.js";
 import { loadSite } from "../site/site.js";
 
 const [scriptPath, outDir] = process.argv.slice(2);
@@ -41,6 +41,6 @@ const execMs = Date.now() - t0;
 const model = b.world.toModel();
 writeFileSync(join(outDir, "model.json"), JSON.stringify(model));
 const analysis = analyze(b), site = siteMetrics(b);
-const report = { fatal, issues: b.issues, logs: b.logs, notes: b.meta.notes, execMs, analysis: site ? { ...analysis, site } : analysis };
+const report = { fatal, issues: b.issues, logs: b.logs, notes: b.meta.notes, execMs, analysis: site ? { ...analysis, site, siteGrid: siteGrid(b) } : analysis };
 writeFileSync(join(outDir, "build.json"), JSON.stringify(report, null, 1));
 process.exit(0);

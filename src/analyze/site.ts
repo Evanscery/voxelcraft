@@ -58,3 +58,20 @@ export function siteMetrics(b: Dsl): SiteMetrics | undefined {
     ops: s.ops,
   };
 }
+
+/** 逐列的地面高差（新 − 原，限幅 ±127）与建筑占地，base64 存进 build.json，给报告画挖填热力图（不返回给 AI） */
+export function siteGrid(b: Dsl): { W: number; D: number; delta: string; foot: string } | undefined {
+  const s = b.site;
+  if (!s) return undefined;
+  const { W, D } = s, delta = new Int8Array(W * D), foot = new Uint8Array(W * D);
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const g0 = s.data.ground[z * W + x], g1 = currentGround(b, x, z) ?? g0;
+    delta[z * W + x] = Math.max(-127, Math.min(127, g1 - g0));
+  }
+  for (const k of b.world.blocks.keys()) {
+    if (b.meta.terrain.has(k)) continue;
+    const [x, , z] = unkey(k);
+    if (x >= 0 && z >= 0 && x < W && z < D) foot[z * W + x] = 1;
+  }
+  return { W, D, delta: Buffer.from(delta.buffer).toString("base64"), foot: Buffer.from(foot).toString("base64") };
+}

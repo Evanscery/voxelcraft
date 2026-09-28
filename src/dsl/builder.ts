@@ -271,7 +271,10 @@ export class Builder {
     const top = Math.min(Math.floor(fromY), this.maxY - this.xf.t[1]);
     for (let y = top; y >= this.minY - this.xf.t[1]; y--) {
       const s = this.get([x, y, z]);
-      if (s && isGround(parseState(s).name)) return y;
+      if (!s) continue;
+      const n = parseState(s).name;
+      // 天然树木的树干不算地面（场地里的树），否则柱子会立在树干上
+      if (isGround(n) && !(/(_log|_wood|_stem|_hyphae)$/.test(n) && this.isTerrainAt([x, y, z]))) return y;
     }
     return null;
   }
