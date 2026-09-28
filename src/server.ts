@@ -7,10 +7,14 @@ import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { VoxelWorld, type ModelData } from "./core/world.js";
 import { hasVanillaTextures, fetchVanillaTextures } from "./textures/fetch-vanilla.js";
-import { focusFor, render } from "./render/headless.js";
+import { focusFor, render, renderBrief } from "./render/headless.js";
 import { paletteModel, searchMaterials } from "./core/materials.js";
 import { runScript } from "./runner/sandbox.js";
 import { writeViewer } from "./viewer/viewer.js";
+import { loadSite, siteSummary } from "./site/site.js";
+import { fileURLToPath } from "node:url";
+
+const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const RUNS = resolve(process.env.VOXELCRAFT_RUNS ?? join(process.cwd(), "voxel-runs"));
 const LIMITS = { defaultIter: 6, maxIter: 10, maxFailures: 4, rendersPerIter: 3, wallMinutes: Number(process.env.VOXELCRAFT_WALL_MINUTES ?? 30) };
@@ -20,6 +24,8 @@ interface RunState {
   id: string; name: string; prompt: string; created: number; maxIterations: number;
   iteration: number; failures: number; rendersThisIter: number; stagnantStreak: number;
   finished: boolean; history: IterRec[]; lastModel?: string;
+  /** 场地文件（预载的真实地形） */
+  site?: string;
 }
 
 const runDir = (id: string) => join(RUNS, id);
@@ -61,6 +67,12 @@ async function ensureTextures() {
   if (!hasVanillaTextures()) { try { await fetchVanillaTextures(); } catch { /* 回退为程序化颜色 */ } }
 }
 
+/** 有场地时只画建筑周边 margin 格内的地形（远处地形会挡住正交视图，也拖慢渲染） */
+function clipFor(b: { min: number[]; max: number[] } | null | undefined, margin?: number) {
+  if (!b || margin === undefined) return undefined;
+  return { min: [b.min[0] - margin, b.min[1] - Math.max(12, margin / 2), b.min[2] - margin], max: [b.max[0] + margin, 4096, b.max[2] + margin] };
+}
+
 const server = new McpServer({ name: "voxelcraft", version: "0.1.0" });
 
 server.registerTool("voxel_start", {
@@ -69,19 +81,37 @@ server.registerTool("voxel_start", {
     name: z.string().describe("简短英文名，如 kiyomizu"),
     prompt: z.string().describe("用户的建筑需求原文"),
     max_iterations: z.number().int().min(1).max(LIMITS.maxIter).optional().describe(`成功构建次数上限，默认 ${LIMITS.defaultIter}，最大 ${LIMITS.maxIter}`),
+    site: z.string().optional().describe("场地：内置场地名（如 mountain-1）或 .site.json(.gz) 路径。给定后每次构建都会先预载这块真实地形，建筑要融入其中"),
   },
-}, async ({ name, prompt, max_iterations }) => {
+}, async ({ name, prompt, max_iterations, site }) => {
   await ensureTextures();
   const ts = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
   const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32)}-${ts}`;
   mkdirSync(runDir(id), { recursive: true });
-  const s: RunState = { id, name, prompt, created: Date.now(), maxIterations: max_iterations ?? LIMITS.defaultIter, iteration: 0, failures: 0, rendersThisIter: 0, stagnantStreak: 0, finished: false, history: [] };
+  let sitePath: string | undefined;
+  if (site) {
+    sitePath = /[\/]|\.json/.test(site) ? resolve(site) : join(PLUGIN_ROOT, "bench", "sites", `${site}.site.json.gz`);
+    if (!existsSync(sitePath)) return fail(`找不到场地 ${site}（${sitePath}）`);
+  }
+  const s: RunState = { id, name, prompt, created: Date.now(), maxIterations: max_iterations ?? LIMITS.defaultIter, iteration: 0, failures: 0, rendersThisIter: 0, stagnantStreak: 0, finished: false, history: [], site: sitePath };
   save(s);
-  return { content: [text({
+  const content: any[] = [text({
     run_id: id, script_path: join(runDir(id), "build.js"),
     budget: { iterations: s.maxIterations, script_failures: LIMITS.maxFailures, extra_renders_per_iteration: LIMITS.rendersPerIter, wall_minutes: LIMITS.wallMinutes },
-    next: "用 Write 把建筑脚本写到 script_path，再调用 voxel_build({run_id, script_path})。之后每轮用 Edit 修改该文件再构建。",
-  })] };
+    next: sitePath
+      ? "已加载场地（见下方摘要与高程图）：先选址（看坡向、平缓区、树木、水体），再用 Write 写脚本到 script_path 并 voxel_build。场地方块已预载为地形，脚本里用 siteY(x,z)/slopeAt(x,z) 查询原地形，用 b.grade/excavate/embank/clearVegetation/retainingWall 做场地处理。"
+      : "用 Write 把建筑脚本写到 script_path，再调用 voxel_build({run_id, script_path})。之后每轮用 Edit 修改该文件再构建。",
+  })];
+  if (sitePath) {
+    const data = loadSite(sitePath), sum = siteSummary(data);
+    content.push(text({ site: sum }));
+    try {
+      const img = await renderBrief({ size: data.size, ground: data.ground, water: data.water, trees: data.trees, flat: sum.flatCandidates, title: data.name });
+      writeFileSync(join(runDir(id), "site-brief.jpg"), img);
+      content.push(image(img));
+    } catch (e: any) { content.push(text(`场地简报图渲染失败: ${e.message}`)); }
+  }
+  return { content };
 });
 
 server.registerTool("voxel_build", {
@@ -105,7 +135,7 @@ server.registerTool("voxel_build", {
   const dir = join(runDir(run_id), `iter-${iterNo}-pending`);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "script.js"), src);
-  const r = await runScript(join(dir, "script.js"), dir);
+  const r = await runScript(join(dir, "script.js"), dir, { site: s.site });
   if (!r.ok || r.report.fatal) {
     s.failures++; save(s);
     renameSync(dir, join(runDir(run_id), `iter-${iterNo}-fail${s.failures}`));
@@ -136,6 +166,7 @@ server.registerTool("voxel_build", {
     issues: r.report.issues.slice(0, 12),
     floating: a.floating.blocks ? a.floating : undefined,
     pillars: a.pillars, symmetry: a.symmetry,
+    ...(a.site ? { site_integration: a.site } : {}),
     diff: { ...diff, ratio: Math.round(ratio * 1000) / 1000 },
     logs: r.report.logs.length ? r.report.logs : undefined,
     exec_ms: r.report.execMs,
@@ -148,7 +179,7 @@ server.registerTool("voxel_build", {
   const content: any[] = [text(summary)];
   if (doRender !== false) {
     try {
-      const img = await render(model, { kind: "sheet", focus: a.building ?? undefined, title: `${s.name}  iter ${s.iteration}/${s.maxIterations}  ${model.count} blocks` });
+      const img = await render(model, { kind: "sheet", focus: a.building ?? undefined, clip: clipFor(a.building, s.site ? 20 : undefined), title: `${s.name}  iter ${s.iteration}/${s.maxIterations}  ${model.count} blocks` });
       writeFileSync(join(okDir, "sheet.jpg"), img);
       content.push(image(img));
     }
@@ -177,7 +208,8 @@ server.registerTool("voxel_render", {
   s.rendersThisIter++; save(s);
   const model = JSON.parse(readFileSync(s.lastModel, "utf8"));
   try {
-    const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, focus: focusFor(s.lastModel), panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
+    const focus = focusFor(s.lastModel);
+    const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, focus, clip: clipFor(focus, s.site ? (kind === "beauty" ? 40 : 20) : undefined), panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
     return { content: [text({ renders_left_this_iteration: LIMITS.rendersPerIter - s.rendersThisIter }), image(img)] };
   } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
 });
@@ -229,11 +261,18 @@ server.registerTool("voxel_finish", {
   const content: any[] = [];
   try {
     const focus = focusFor(s.lastModel);
-    const img = await render(model, { kind: "beauty", width: 1600, height: 1000, focus, title: `${s.name} — ${model.count} blocks` });
+    const clip = clipFor(focus, s.site ? 40 : undefined);
+    const img = await render(model, { kind: "beauty", width: 1600, height: 1000, focus, clip, title: `${s.name} — ${model.count} blocks` });
     writeFileSync(join(dir, "final.jpg"), img);
-    const img2 = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: -135, focus, title: `${s.name} (north-west)` });
+    const img2 = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: -135, focus, clip, title: `${s.name} (north-west)` });
     writeFileSync(join(dir, "final-nw.jpg"), img2);
     content.push(image(img));
+    // 场地任务再出一张全场地鸟瞰：看建筑在整座山里的位置与尺度
+    if (s.site) {
+      // 从下坡（视野开阔）一侧拍：建筑与身后的山体、脚下的谷地同框
+      const yaw = ({ north: 160, south: -20, east: 70, west: -110 } as Record<string, number>)[siteSummary(loadSite(s.site)).downhill] ?? 45;
+      writeFileSync(join(dir, "final-site.jpg"), await render(model, { kind: "beauty", width: 1600, height: 1000, yaw, pitch: 30, title: `${s.name} — site overview` }));
+    }
   } catch (e: any) { content.push(text(`成品渲染失败: ${e.message}`)); }
   writeViewer(model, join(dir, "viewer.html"), s.name);
   s.finished = true; save(s);

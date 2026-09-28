@@ -71,3 +71,15 @@ export async function render(model: ModelData, job: Job, timeoutMs = 90_000): Pr
     await page.close().catch(() => {});
   }
 }
+
+/** 场地简报图（2D 高程图），见 page/brief.ts */
+export async function renderBrief(data: import("./page/brief.js").BriefData): Promise<Buffer> {
+  const b = await getBrowser();
+  const page = await b.newPage({ viewport: { width: 1200, height: 900 } });
+  try {
+    await page.setContent("<!doctype html><html><body style='margin:0'></body></html>");
+    await page.addScriptTag({ content: pageBundle() });
+    const url = await page.evaluate(d => (window as any).VC.brief(d), data);
+    return Buffer.from((url as string).split(",")[1], "base64");
+  } finally { await page.close().catch(() => {}); }
+}

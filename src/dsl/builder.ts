@@ -34,7 +34,7 @@ export class Builder {
   private seed = 1337;
   maxY = -Infinity; minY = Infinity;
 
-  constructor(private validator: Validator, readonly limit = 400_000) {}
+  constructor(private validator: Validator, public limit = 400_000) {}
 
   // ---------------------------------------------------------------- 问题收集
   /** 同类问题只记一次，并定位到脚本行号 */
@@ -293,6 +293,26 @@ export class Builder {
   }
 
   /** 在 fn 内放置的方块标记为「地形」（分析时和建筑分开统计） */
+  /** 该处是否为地形方块（terrain()/tree()/场地预载放置的） */
+  isTerrainAt(p: V3): boolean {
+    const w = this.toWorld(p[0], p[1], p[2]);
+    return this.world.getId(w[0], w[1], w[2]) !== undefined && this.meta.terrain.has(key3(w));
+  }
+
+  /** 直接预载一批方块为地形（场地数据，已是合法状态，跳过校验）；方块上限相应提高 */
+  preload(blocks: Iterable<[number, number, number, string]>) {
+    let n = 0;
+    for (const [x, y, z, st] of blocks) {
+      this.world.set(x, y, z, st);
+      this.meta.terrain.add(key3([x, y, z]));
+      if (y > this.maxY) this.maxY = y;
+      if (y < this.minY) this.minY = y;
+      n++;
+    }
+    this.limit += n;
+    return n;
+  }
+
   asTerrain(fn: () => void) { this.terrainDepth++; try { fn(); } finally { this.terrainDepth--; } }
 }
 

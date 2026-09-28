@@ -8,11 +8,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 
 export interface RunResult { ok: boolean; report?: any; error?: string }
 
-export function runScript(scriptPath: string, outDir: string, opts: { timeoutMs?: number; heapMb?: number } = {}): Promise<RunResult> {
+export function runScript(scriptPath: string, outDir: string, opts: { timeoutMs?: number; heapMb?: number; site?: string } = {}): Promise<RunResult> {
   const child = join(here, "child.js");
-  const timeout = opts.timeoutMs ?? 30000;
+  const timeout = opts.timeoutMs ?? (opts.site ? 60000 : 30000);
   return new Promise(resolve => {
-    const p = spawn(process.execPath, [`--max-old-space-size=${opts.heapMb ?? 1024}`, child, scriptPath, outDir], { stdio: ["ignore", "pipe", "pipe"] });
+    const p = spawn(process.execPath, [`--max-old-space-size=${opts.heapMb ?? 1024}`, child, scriptPath, outDir], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ...(opts.site ? { VC_SITE: opts.site } : {}) } });
     let stderr = "";
     p.stderr.on("data", d => { if (stderr.length < 8000) stderr += d; });
     const timer = setTimeout(() => p.kill("SIGKILL"), timeout);

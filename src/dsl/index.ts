@@ -5,12 +5,45 @@ import { Builder, type BlockArg, type PillarMeta, type Rect, type V2, type V3, t
 import { buildRoof, type RoofOptions } from "./roof.js";
 import { buildBridge, cliffProfile, type BridgeOptions, type CliffOptions } from "./parts.js";
 import { profile, type ProfileOptions } from "./profile.js";
+import { unkey, VoxelWorld } from "../core/world.js";
+import type { SiteData } from "../site/site.js";
+import { clearVegetation, reshape, retainingWall, siteY, slopeAt, type ReshapeOptions, type SiteState } from "../site/ops.js";
 
 export type { V2, V3, Rect, BlockArg };
 
 export class Dsl extends Builder {
   constructor(private v: Validator, limit?: number) { super(v, limit); }
   validatorKnows(n: string) { return this.v.isKnown(n); }
+
+  // ================================================================ 场地（真实地形）
+  site?: SiteState;
+  /** 预载场地：所有方块标为地形（child 在执行脚本前调用） */
+  loadSite(data: SiteData) {
+    const w = VoxelWorld.fromModel(data.model);
+    const it = function* () { for (const [k, id] of w.blocks) { const [x, y, z] = unkey(k); yield [x, y, z, w.palette[id]] as [number, number, number, string]; } };
+    this.preload(it());
+    this.site = { data, W: data.size[0], D: data.size[1], ops: [] };
+  }
+  private needSite(fn: string): SiteState {
+    if (!this.site) throw new Error(`${fn}() 需要场地：本任务没有加载场地（voxel_start 的 site 参数）`);
+    return this.site;
+  }
+  /** 场地原始地面高度（不含树、草、水；不受之后的改动影响） */
+  siteY(x: number, z: number) { return siteY(this.needSite("siteY"), x, z); }
+  /** 场地原始坡度（格/格，半径 r 内最大值） */
+  slopeAt(x: number, z: number, r = 2) { return slopeAt(this.needSite("slopeAt"), x, z, r); }
+  /** 场地信息：{size:[W,D], ground:{min,max}}，局部坐标 x∈[0,W)、z∈[0,D) */
+  siteInfo() { const s = this.needSite("siteInfo"); return { size: s.data.size, ground: { min: Math.min(...s.data.ground), max: Math.max(...s.data.ground) } }; }
+  /** 平整：rect 内地面挖填到 y（常数或函数），外圈 blend 格平滑过渡。返回 {cut, fill} */
+  grade(o: ReshapeOptions) { return reshape(this, o, "both", "grade"); }
+  /** 挖方：只挖不填（地下室、嵌入山体的基座） */
+  excavate(o: ReshapeOptions) { return reshape(this, o, "cut", "excavate"); }
+  /** 填方：只填不挖（台地、护坡） */
+  embank(o: ReshapeOptions) { return reshape(this, o, "fill", "embank"); }
+  /** 清除 rect（外扩 margin，默认 2）内的整棵树与地表植物，返回 {trees, removed} */
+  clearVegetation(o: { rect: Rect; margin?: number; plants?: boolean }) { return clearVegetation(this, o); }
+  /** 挡土墙：沿折线从地面砌到 top（常数或函数） */
+  retainingWall(o: { path: V2[]; top: number | ((x: number, z: number) => number); block?: string; cap?: string }) { return retainingWall(this, o); }
 
   // ================================================================ 结构构件
   /**

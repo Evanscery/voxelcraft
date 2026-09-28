@@ -1,4 +1,5 @@
 // 浏览器端渲染：three.js 场景 + 多视图合图（带坐标刻度），供无头 Chromium 和交互式 viewer 共用。
+import { brief } from "./brief.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { PageSpec, TileRect } from "../spec.js";
@@ -18,6 +19,8 @@ export interface Job {
   focus?: { min: number[]; max: number[]; margin?: number };
   /** beauty 图上在 3D 位置处绘制的文字标签 */
   labels?: { at: number[]; text: string; size?: number }[];
+  /** 只绘制 [min,max] 范围内的方块：场地很大时裁掉远处和深处的地形，避免遮挡建筑 */
+  clip?: { min: number[]; max: number[] };
 }
 
 const b64ToBytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -31,10 +34,14 @@ export class SceneBuilder {
   /** 抽样的顶点坐标（透视取景用：按真实几何而不是包围盒取景） */
   samples: THREE.Vector3[] = [];
 
-  async load(p: Payload, section?: Section) {
+  async load(p: Payload, section?: Section, clip?: Job["clip"]) {
     const xyz = new Int16Array(b64ToBytes(p.xyz).buffer), pal = new Uint16Array(b64ToBytes(p.pal).buffer);
     let filter: ((x: number, y: number, z: number) => boolean) | undefined;
     if (section) filter = section.axis === "y" ? (_x, y) => y <= section.at : section.axis === "x" ? x => x >= section.at : (_x, _y, z) => z <= section.at;
+    if (clip) {
+      const inner = filter, [x0, y0, z0] = clip.min, [x1, y1, z1] = clip.max;
+      filter = (x, y, z) => x >= x0 && x <= x1 && z >= z0 && z <= z1 && y >= y0 && y <= y1 && (!inner || inner(x, y, z));
+    }
     const m = mesh({ xyz, pal, specs: p.specs, tiles: p.tiles, atlasSize: p.atlasSize, filter });
     const tex = await new THREE.TextureLoader().loadAsync(p.atlas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -60,6 +67,15 @@ export class SceneBuilder {
     this.scene.add(this.group);
     this.min.set(p.bounds.min[0], p.bounds.min[1], p.bounds.min[2]);
     this.max.set(p.bounds.max[0] + 1, p.bounds.max[1] + 1, p.bounds.max[2] + 1);
+    if (clip) {
+      // 裁剪后按实际保留的几何取包围盒，正交视图才会放大到裁剪区域
+      this.min.set(Infinity, Infinity, Infinity); this.max.set(-Infinity, -Infinity, -Infinity);
+      for (const layer of ["opaque", "cutout", "translucent"] as const) {
+        const pos = m[layer].position;
+        for (let i = 0; i < pos.length; i += 3) { this.min.min(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2])); this.max.max(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2])); }
+      }
+      if (!Number.isFinite(this.min.x)) { this.min.set(0, 0, 0); this.max.set(1, 1, 1); }
+    }
     this.center.addVectors(this.min, this.max).multiplyScalar(0.5);
     this.size.subVectors(this.max, this.min);
     this.radius = this.size.length() / 2;
@@ -275,7 +291,7 @@ function grid(ctx: CanvasRenderingContext2D, def: ViewDef, sb: SceneBuilder, siz
 // --------------------------------------------------------------------------- 对外入口
 async function run(p: Payload, job: Job): Promise<string> {
   const sb = new SceneBuilder();
-  await sb.load(p, job.section);
+  await sb.load(p, job.section, job.clip);
   const r = new Renderer(sb);
   r.focus = job.focus;
   const c = job.kind === "beauty" ? r.beauty(job) : job.kind === "single" ? r.panel(job.views?.[0] ?? "iso", job.panel ?? 1000, job.section) : r.sheet(job);
@@ -318,4 +334,4 @@ async function viewer(p: Payload, root: HTMLElement) {
   addEventListener("resize", resize); resize();
 }
 
-(window as any).VC = { run, viewer, SceneBuilder, Renderer, THREE };
+(window as any).VC = { run, viewer, brief, SceneBuilder, Renderer, THREE };
