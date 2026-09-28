@@ -26,7 +26,7 @@ export class Builder {
   readonly world = new VoxelWorld();
   readonly issues: BuildIssue[] = [];
   readonly logs: string[] = [];
-  readonly meta = { pillars: [] as PillarMeta[], terrain: new Set<number>(), notes: [] as string[] };
+  readonly meta = { pillars: [] as PillarMeta[], terrain: new Set<number>(), notes: [] as string[], anchors: new Set<number>() };
   private xf: Xf = { m: IDENTITY, t: [0, 0, 0] };
   private resolved = new Map<string, { name: string; props: Props } | null>();
   private issueKeys = new Map<string, BuildIssue>();
@@ -307,7 +307,8 @@ export class Builder {
     let n = 0;
     for (const [x, y, z, st] of blocks) {
       this.world.set(x, y, z, st);
-      this.meta.terrain.add(key3([x, y, z]));
+      const k = key3([x, y, z]);
+      this.meta.terrain.add(k); this.meta.anchors.add(k);
       if (y > this.maxY) this.maxY = y;
       if (y < this.minY) this.minY = y;
       n++;

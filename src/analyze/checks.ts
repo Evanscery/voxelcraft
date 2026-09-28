@@ -36,6 +36,8 @@ export function analyze(b: Builder): Analysis {
   if (bounds) {
     const seen = new Set<number>(), queue: number[] = [];
     for (const k of w.blocks.keys()) if (unkey(k)[1] === bounds.min[1]) { seen.add(k); queue.push(k); }
+    // 预载的场地方块（真实地形）本身就是支撑：场地边缘被裁掉树干的树冠等不算悬空
+    for (const k of b.meta.anchors) if (!seen.has(k) && w.blocks.has(k) && b.meta.terrain.has(k)) { seen.add(k); queue.push(k); }
     const N: V3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     const flood = (start: number[], mark: Set<number>) => {
       for (let i = 0; i < start.length; i++) {

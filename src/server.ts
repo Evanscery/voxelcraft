@@ -182,7 +182,7 @@ server.registerTool("voxel_build", {
   const content: any[] = [text(summary)];
   if (doRender !== false) {
     try {
-      const img = await render(model, { kind: "sheet", focus: a.building ?? undefined, clip: clipFor(a.building, s.site ? 20 : undefined), title: `${s.name}  iter ${s.iteration}/${s.maxIterations}  ${model.count} blocks` });
+      const img = await render(model, { kind: "sheet", focus: a.building ?? undefined, clip: clipFor(a.building, s.site ? 10 : undefined), title: `${s.name}  iter ${s.iteration}/${s.maxIterations}  ${model.count} blocks` });
       writeFileSync(join(okDir, "sheet.jpg"), img);
       content.push(image(img));
     }
@@ -212,7 +212,7 @@ server.registerTool("voxel_render", {
   const model = JSON.parse(readFileSync(s.lastModel, "utf8"));
   try {
     const focus = focusFor(s.lastModel);
-    const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, focus, clip: clipFor(focus, s.site ? (kind === "beauty" ? 40 : 20) : undefined), panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
+    const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, focus, clip: clipFor(focus, s.site ? (kind === "beauty" ? 40 : 10) : undefined), panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
     return { content: [text({ renders_left_this_iteration: LIMITS.rendersPerIter - s.rendersThisIter }), image(img)] };
   } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
 });
