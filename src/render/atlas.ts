@@ -11,7 +11,7 @@ import { textureDir } from "../textures/fetch-vanilla.js";
 export const CELL = 32, TILE = 16, PAD = 8;
 
 export interface TileRect { cx: number; cy: number } // 图集中格子的像素原点
-export interface PageSpec { shape: string; layer: string; props: Record<string, string>; faces: Record<string, number> }
+export interface PageSpec { shape: string; layer: string; props: Record<string, string>; faces: Record<string, number>; grassy?: boolean }
 export interface AtlasBundle { specs: PageSpec[]; tiles: TileRect[]; atlas: string; atlasSize: [number, number] }
 
 const FALLBACK: Record<string, string> = {
@@ -78,7 +78,7 @@ export function buildAtlas(palette: string[]): AtlasBundle {
     }
     const f: Record<string, number> = {};
     for (const face of FACES) f[face] = tileOf(faces[face] || "color:ff00ff");
-    return { shape, layer: info.layer, props: st.props, faces: f };
+    return { shape, layer: info.layer, props: st.props, faces: f, grassy: st.name === "grass_block" || undefined };
   });
   const perRow = Math.max(1, Math.ceil(Math.sqrt(keys.length)));
   const w = pow2(perRow * CELL), rows = Math.ceil(keys.length / (w / CELL)), h = pow2(Math.max(1, rows) * CELL);

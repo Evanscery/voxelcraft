@@ -3,11 +3,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
 import { VoxelWorld, type ModelData } from "./core/world.js";
 import { hasVanillaTextures, fetchVanillaTextures } from "./textures/fetch-vanilla.js";
-import { render } from "./render/headless.js";
+import { focusFor, render } from "./render/headless.js";
 import { runScript } from "./runner/sandbox.js";
 import { writeViewer } from "./viewer/viewer.js";
 
@@ -147,7 +147,7 @@ server.registerTool("voxel_build", {
   const content: any[] = [text(summary)];
   if (doRender !== false) {
     try {
-      const img = await render(model, { kind: "sheet", title: `${s.name}  iter ${s.iteration}/${s.maxIterations}  ${model.count} blocks` });
+      const img = await render(model, { kind: "sheet", focus: a.building ?? undefined, title: `${s.name}  iter ${s.iteration}/${s.maxIterations}  ${model.count} blocks` });
       writeFileSync(join(okDir, "sheet.jpg"), img);
       content.push(image(img));
     }
@@ -176,7 +176,7 @@ server.registerTool("voxel_render", {
   s.rendersThisIter++; save(s);
   const model = JSON.parse(readFileSync(s.lastModel, "utf8"));
   try {
-    const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
+    const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, focus: focusFor(s.lastModel), panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
     return { content: [text({ renders_left_this_iteration: LIMITS.rendersPerIter - s.rendersThisIter }), image(img)] };
   } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
 });
@@ -195,11 +195,14 @@ server.registerTool("voxel_finish", {
   if (!s.lastModel) { s.finished = true; save(s); return fail("没有任何成功构建，run 已关闭"); }
   const dir = runDir(run_id), model: ModelData = JSON.parse(readFileSync(s.lastModel, "utf8"));
   copyFileSync(s.lastModel, join(dir, "final-model.json"));
+  const lastBuild = join(dirname(s.lastModel), "build.json");
+  if (existsSync(lastBuild)) copyFileSync(lastBuild, join(dir, "final-build.json"));
   const content: any[] = [];
   try {
-    const img = await render(model, { kind: "beauty", width: 1600, height: 1000, title: `${s.name} — ${model.count} blocks` });
+    const focus = focusFor(s.lastModel);
+    const img = await render(model, { kind: "beauty", width: 1600, height: 1000, focus, title: `${s.name} — ${model.count} blocks` });
     writeFileSync(join(dir, "final.jpg"), img);
-    const img2 = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: -135, title: `${s.name} (north-west)` });
+    const img2 = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: -135, focus, title: `${s.name} (north-west)` });
     writeFileSync(join(dir, "final-nw.jpg"), img2);
     content.push(image(img));
   } catch (e: any) { content.push(text(`成品渲染失败: ${e.message}`)); }

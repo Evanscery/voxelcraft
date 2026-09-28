@@ -1,0 +1,129 @@
+{
+ "fatal": null,
+ "issues": [],
+ "logs": [],
+ "notes": [],
+ "execMs": 823,
+ "analysis": {
+  "blockCount": 112372,
+  "terrainCount": 89962,
+  "bounds": {
+   "min": [
+    -2,
+    7,
+    -1
+   ],
+   "max": [
+    122,
+    72,
+    121
+   ],
+   "size": [
+    125,
+    66,
+    123
+   ]
+  },
+  "building": {
+   "min": [
+    25,
+    13,
+    17
+   ],
+   "max": [
+    94,
+    72,
+    79
+   ],
+   "size": [
+    70,
+    60,
+    63
+   ],
+   "meters": "35.0m × 30.0m × 31.5m（按 1 格=0.5m）"
+  },
+  "paletteTop": [
+   [
+    "dirt",
+    42497
+   ],
+   [
+    "stone",
+    24354
+   ],
+   [
+    "grass_block",
+    11888
+   ],
+   [
+    "dark_oak_planks",
+    6564
+   ],
+   [
+    "spruce_planks",
+    5190
+   ],
+   [
+    "oak_leaves",
+    4697
+   ],
+   [
+    "stripped_spruce_log",
+    3868
+   ],
+   [
+    "cherry_leaves",
+    2973
+   ],
+   [
+    "stone_bricks",
+    1848
+   ],
+   [
+    "dark_oak_stairs",
+    1520
+   ],
+   [
+    "nether_wart_block",
+    1272
+   ],
+   [
+    "white_concrete",
+    1010
+   ]
+  ],
+  "floating": {
+   "blocks": 9236,
+   "groups": [
+    {
+     "size": 9236,
+     "min": [
+      25,
+      51,
+      17
+     ],
+     "max": [
+      94,
+      72,
+      62
+     ]
+    }
+   ]
+  },
+  "pillars": {
+   "count": 48,
+   "ungrounded": 0,
+   "samples": [],
+   "length": {
+    "min": 7,
+    "max": 28,
+    "mean": 15,
+    "distinct": 12
+   }
+  },
+  "symmetry": {
+   "x": 0.98,
+   "z": 0.19
+  }
+ }
+}

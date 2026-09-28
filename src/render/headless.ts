@@ -37,6 +37,16 @@ export function payloadFor(model: ModelData) {
   return { xyz: model.xyz, pal: model.pal, specs: a.specs, tiles: a.tiles, atlas: a.atlas, atlasSize: a.atlasSize, bounds: model.bounds };
 }
 
+/** 从模型旁边的 build.json 读取建筑本体包围盒，作为透视取景的主体 */
+export function focusFor(modelPath: string): { min: number[]; max: number[] } | undefined {
+  try {
+    const dir = dirname(modelPath);
+    const candidates = [join(dir, "build.json")];
+    for (const c of candidates) if (existsSync(c)) { const b = JSON.parse(readFileSync(c, "utf8")).analysis?.building; if (b) return { min: b.min, max: b.max }; }
+  } catch { /* 没有分析数据就按整体取景 */ }
+  return undefined;
+}
+
 export function pageBundle(): string { return readFileSync(join(here, "page.js"), "utf8"); }
 
 export async function render(model: ModelData, job: Job, timeoutMs = 90_000): Promise<Buffer> {

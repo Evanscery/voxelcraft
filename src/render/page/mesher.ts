@@ -17,7 +17,8 @@ const NORMAL: Record<Face, number[]> = { up: [0, 1, 0], down: [0, -1, 0], north:
 // 每个面的两条切向轴（a×b = 法线），用于生成逆时针四边形
 const TAN: Record<Face, [number, number]> = { up: [2, 0], down: [0, 2], south: [0, 1], north: [1, 0], east: [1, 2], west: [2, 1] };
 const ALL: Face[] = ["up", "down", "north", "south", "east", "west"];
-const AO_LEVEL = [0.42, 0.62, 0.8, 1];
+// AO 适度即可：过强时单角遮挡会在面上插值出明显的三角形暗纹
+const AO_LEVEL = [0.58, 0.74, 0.88, 1];
 
 const K = (x: number, y: number, z: number) => ((x + 2048) * 4096 + (y + 2048)) * 4096 + (z + 2048);
 
@@ -60,7 +61,13 @@ export function mesh(inp: MeshInput): MeshOut {
           const nx = x + nv[0], ny = y + nv[1], nz = z + nv[2];
           if (occ(nx, ny, nz) || sameKind(nx, ny, nz, p)) continue;
         }
-        const tile = inp.tiles[e.tile ?? s.faces[f]];
+        // Better Grass：草坡上侧面下方斜邻也是草方块时，侧面也画成草（避免草坡出现一圈圈土色等高线）
+        let tileIdx = e.tile ?? s.faces[f];
+        if (s.grassy && f !== "up" && f !== "down") {
+          const q = grid.get(K(x + nv[0], y - 1, z + nv[2]));
+          if (q !== undefined && specs[q].grassy) tileIdx = s.faces.up;
+        }
+        const tile = inp.tiles[tileIdx];
         face(buf, x, y, z, e, f, tile, AW, AH, onBoundary ? occ : null, !!e.rot?.[f]);
       }
     }

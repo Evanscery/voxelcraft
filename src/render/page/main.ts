@@ -14,6 +14,8 @@ export interface Job {
   kind: "sheet" | "single" | "beauty";
   views?: View[]; panel?: number; width?: number; height?: number; title?: string; section?: Section; quality?: number;
   yaw?: number; pitch?: number;
+  /** 透视取景的主体包围盒（通常为不含地形的建筑本体）；透视图只取景主体及其周边 margin */
+  focus?: { min: number[]; max: number[]; margin?: number };
 }
 
 const b64ToBytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -67,7 +69,8 @@ export class SceneBuilder {
     s.add(new THREE.HemisphereLight(0xdde8ff, 0x6a5a48, 0.95));
     s.add(new THREE.AmbientLight(0xffffff, 0.12));
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
-    const dir = new THREE.Vector3(0.55, 1.0, 0.75).normalize();
+    // 太阳高度角约 60°：梁下阴影较短，格构不会被斜向长影切成「箭头」花纹
+    const dir = new THREE.Vector3(0.45, 1.5, 0.6).normalize();
     sun.position.copy(this.center).addScaledVector(dir, this.radius * 2);
     sun.target.position.copy(this.center);
     sun.castShadow = true;
@@ -75,6 +78,8 @@ export class SceneBuilder {
     const r = this.radius * 1.05, cam = sun.shadow.camera as THREE.OrthographicCamera;
     cam.left = -r; cam.right = r; cam.top = r; cam.bottom = -r; cam.near = 0.1; cam.far = this.radius * 4;
     sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.06;
+    // 阴影不压到全黑：保留体积感，但格构的斜向投影不会太刺眼
+    sun.shadow.intensity = 0.72;
     s.add(sun, sun.target);
     this.sun = sun;
   }
@@ -94,7 +99,7 @@ function geometry(b: MeshBuffers): THREE.BufferGeometry | null {
 // --------------------------------------------------------------------------- 相机与视图
 interface ViewDef { cam: THREE.Camera; title: string; axes?: { h: "x" | "z"; hSign: number; v: "y" | "z" } }
 
-function viewCamera(sb: SceneBuilder, v: View, aspect = 1, yaw?: number, pitch?: number): ViewDef {
+function viewCamera(sb: SceneBuilder, v: View, aspect = 1, yaw?: number, pitch?: number, focus?: Job["focus"]): ViewDef {
   const { center: c, size: s } = sb;
   const D = sb.radius * 3 + 10;
   const ortho = (w: number, h: number) => {
@@ -127,7 +132,7 @@ function viewCamera(sb: SceneBuilder, v: View, aspect = 1, yaw?: number, pitch?:
     cam.position.copy(target).addScaledVector(dir, dist); cam.lookAt(target); cam.updateMatrixWorld(); cam.updateProjectionMatrix();
     // 同时把画面中心移到几何投影的中心
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    const pts = sb.samples.length ? sb.samples : [sb.min, sb.max];
+    const pts = focusSamples(sb, focus);
     for (const q of pts) { const p = q.clone().project(cam); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
     const ext = Math.max((x1 - x0) / 2, (y1 - y0) / 2);
     const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
@@ -138,9 +143,21 @@ function viewCamera(sb: SceneBuilder, v: View, aspect = 1, yaw?: number, pitch?:
   return { cam, title: v === "iso_nw" ? "PERSPECTIVE (from north-west)" : "PERSPECTIVE (from south-east)" };
 }
 
+/** 取景采样点：有 focus 时只保留主体包围盒（水平外扩 margin 比例、向下多留 4 格）内的顶点 */
+function focusSamples(sb: SceneBuilder, focus?: Job["focus"]): THREE.Vector3[] {
+  const all = sb.samples.length ? sb.samples : [sb.min, sb.max];
+  if (!focus) return all;
+  const m = focus.margin ?? 0.2, sx = focus.max[0] - focus.min[0] + 1, sz = focus.max[2] - focus.min[2] + 1;
+  const lo = new THREE.Vector3(focus.min[0] - sx * m, focus.min[1] - 4, focus.min[2] - sz * m);
+  const hi = new THREE.Vector3(focus.max[0] + 1 + sx * m, focus.max[1] + 2, focus.max[2] + 1 + sz * m);
+  const pts = all.filter(p => p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z);
+  return pts.length > 20 ? pts : all;
+}
+
 // --------------------------------------------------------------------------- 渲染
 export class Renderer {
   gl: THREE.WebGLRenderer;
+  focus?: Job["focus"];
   constructor(private sb: SceneBuilder) {
     this.gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.gl.shadowMap.enabled = true;
@@ -158,7 +175,7 @@ export class Renderer {
   }
 
   panel(v: View, size: number, section?: Section): HTMLCanvasElement {
-    const def = viewCamera(this.sb, v, 1);
+    const def = viewCamera(this.sb, v, 1, undefined, undefined, this.focus);
     const out = canvas(size, size), ctx = out.getContext("2d")!;
     const ortho = !!def.axes;
     if (ortho) {
@@ -186,7 +203,7 @@ export class Renderer {
 
   beauty(job: Job): HTMLCanvasElement {
     const W = job.width ?? 1600, H = job.height ?? 1000;
-    const def = viewCamera(this.sb, "iso", W / H, job.yaw, job.pitch ?? 22);
+    const def = viewCamera(this.sb, "iso", W / H, job.yaw, job.pitch ?? 22, job.focus);
     (def.cam as THREE.PerspectiveCamera).fov = 30;
     this.sb.scene.fog = new THREE.Fog(0xd8e6f3, this.sb.radius * 3, this.sb.radius * 8);
     const out = canvas(W, H), ctx = out.getContext("2d")!;
@@ -252,6 +269,7 @@ async function run(p: Payload, job: Job): Promise<string> {
   const sb = new SceneBuilder();
   await sb.load(p, job.section);
   const r = new Renderer(sb);
+  r.focus = job.focus;
   const c = job.kind === "beauty" ? r.beauty(job) : job.kind === "single" ? r.panel(job.views?.[0] ?? "iso", job.panel ?? 1000, job.section) : r.sheet(job);
   r.gl.dispose();
   return c.toDataURL("image/jpeg", job.quality ?? 0.9);

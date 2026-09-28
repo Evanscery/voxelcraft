@@ -74,6 +74,12 @@ b.tree({ at:[4,32], kind:"oak" });
 核心：`set / fill / clear / replace / line / cylinder / ellipsoid / with / symmetric / repeat / range / mix / noise / groundY / get / log`
 构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / corbels / roof / foundation / terrain / tree / forest`
 
+## 构图
+
+- **场地留白适度**：地形范围一般只比建筑占地每边多出建筑尺寸的 20–35%，足以交代山坡、崖、植被的环境关系即可。场地过大，建筑在画面里就会变小，大片空地和地形剖面会抢戏。
+- 成品图按建筑本体取景，场地边缘的剖面（沙盘侧面）尽量不要是整面笔直的岩壁，可以让地形在边缘前稍稍下降、带一点起伏。
+- 主体前方（视线方向）不要种高树挡住关键构件。
+
 ## 材质与配色
 
 - `mix()` 只混**同一色调**的方块（如 `stone_bricks` + `mossy_stone_bricks`，或 `spruce_planks` + `stripped_spruce_wood`），变体占比 ≤ 20%。深浅差别大的组合（`oak_planks` + `birch_planks`）远看就是噪点。地板、墙面这类大平面宁可用单一材质。
