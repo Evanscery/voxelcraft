@@ -128,5 +128,5 @@ b.repeat(5, [6,0,0], (b, i) => { ... })                            // 重复 5 �
 木：`{oak,spruce,birch,dark_oak,cherry,mangrove,acacia,jungle,bamboo}_{planks,log,wood,stairs,slab,fence,fence_gate,trapdoor,door}`、`stripped_*_log`
 石：`stone, cobblestone, mossy_cobblestone, stone_bricks, mossy_stone_bricks, cracked_stone_bricks, smooth_stone, andesite, polished_andesite, deepslate_tiles, deepslate_bricks, tuff_bricks, mud_bricks, bricks, sandstone`
 屋面：`dark_oak / spruce / deepslate_tile / stone_brick / mud_brick / blackstone` 各自的 stairs、slab
-装饰：`white_concrete, white_terracotta, terracotta, *_wool, *_carpet, glass, glass_pane, lantern, iron_chain（1.21.9 起 chain 改名为 iron_chain）, iron_bars, bamboo_mosaic`
+装饰：`white_concrete, white_terracotta, terracotta, *_wool, *_carpet, glass, glass_pane, lantern, chain, iron_bars, bamboo_mosaic`
 自然：`grass_block, dirt, coarse_dirt, podzol, rooted_dirt, gravel, moss_block, stone, water, *_leaves, short_grass, fern`

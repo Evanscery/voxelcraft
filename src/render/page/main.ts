@@ -1,7 +1,7 @@
 // 浏览器端渲染：three.js 场景 + 多视图合图（带坐标刻度），供无头 Chromium 和交互式 viewer 共用。
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { PageSpec, TileRect } from "../atlas.js";
+import type { PageSpec, TileRect } from "../spec.js";
 import { mesh, type MeshBuffers } from "./mesher.js";
 
 export interface Payload {
@@ -16,6 +16,8 @@ export interface Job {
   yaw?: number; pitch?: number;
   /** 透视取景的主体包围盒（通常为不含地形的建筑本体）；透视图只取景主体及其周边 margin */
   focus?: { min: number[]; max: number[]; margin?: number };
+  /** beauty 图上在 3D 位置处绘制的文字标签 */
+  labels?: { at: number[]; text: string; size?: number }[];
 }
 
 const b64ToBytes = (s: string) => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -41,7 +43,8 @@ export class SceneBuilder {
     tex.anisotropy = 8;
     const mats = {
       opaque: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }),
-      cutout: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide }),
+      // polygonOffset：草方块侧面叠加层等与底面共面的四边形不闪烁
+      cutout: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
       translucent: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.85 }),
     };
     for (const layer of ["opaque", "cutout", "translucent"] as const) {
@@ -211,6 +214,11 @@ export class Renderer {
     this.sb.scene.background = skyTexture();
     this.gl.render(this.sb.scene, def.cam);
     ctx.drawImage(this.gl.domElement, 0, 0);
+    // 3D 位置标签（色板、标注用）
+    for (const l of job.labels ?? []) {
+      const v = new THREE.Vector3(l.at[0] + 0.5, l.at[1], l.at[2] + 0.5).project(def.cam);
+      if (v.z < 1) label(ctx, l.text, ((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H, l.size ?? 13, "center");
+    }
     if (job.title) label(ctx, job.title, 14, H - 16, 16, "left");
     return out;
   }

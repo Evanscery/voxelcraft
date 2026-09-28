@@ -8,6 +8,7 @@ import { z } from "zod";
 import { VoxelWorld, type ModelData } from "./core/world.js";
 import { hasVanillaTextures, fetchVanillaTextures } from "./textures/fetch-vanilla.js";
 import { focusFor, render } from "./render/headless.js";
+import { paletteModel, searchMaterials } from "./core/materials.js";
 import { runScript } from "./runner/sandbox.js";
 import { writeViewer } from "./viewer/viewer.js";
 
@@ -178,6 +179,34 @@ server.registerTool("voxel_render", {
   try {
     const img = await render(model, { kind: kind ?? (views?.length === 1 ? "single" : "sheet"), views, section, yaw, pitch, focus: focusFor(s.lastModel), panel: kind === "single" || views?.length === 1 ? 1000 : 600, title: s.name });
     return { content: [text({ renders_left_this_iteration: LIMITS.rendersPerIter - s.rendersThisIter }), image(img)] };
+  } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
+});
+
+server.registerTool("voxel_materials", {
+  description: "检索方块材质（Minecraft 1.21.1）：按关键词、类别、色相、明度或目标颜色（Lab 距离）筛选，返回平均色和可用变体（stairs/slab/wall…）。不消耗迭代预算。",
+  inputSchema: {
+    query: z.string().optional().describe("名称关键词，空格分隔为「且」，如 'brick' 或 'dark oak'"),
+    category: z.enum(["wood", "stone", "brick", "soil", "color", "metal", "glass", "plant", "light", "decor", "utility", "nature"]).optional(),
+    hue: z.enum(["white", "gray", "black", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "magenta", "pink", "brown"]).optional(),
+    near_color: z.string().optional().describe("目标颜色 #rrggbb，按色差排序，如朱漆 #c0392b"),
+    lightness: z.tuple([z.number(), z.number()]).optional().describe("明度范围 [min,max]，0 黑 100 白"),
+    forms: z.array(z.string()).optional().describe("必须具备的变体，如 [\"stairs\",\"slab\"]"),
+    limit: z.number().int().min(1).max(100).optional(),
+  },
+}, async q => {
+  await ensureTextures();
+  return { content: [text(searchMaterials(q))] };
+});
+
+server.registerTool("voxel_palette", {
+  description: "渲染材质色板图：每种材质展示整块、楼梯、台阶和墙/栅栏，并标注名称，用于直观比较和选材。最多 12 种，不消耗迭代预算。",
+  inputSchema: { blocks: z.array(z.string()).min(1).max(12) },
+}, async ({ blocks }) => {
+  await ensureTextures();
+  const { model, labels, unknown } = paletteModel(blocks);
+  try {
+    const img = await render(model, { kind: "beauty", width: Math.min(1600, 300 + blocks.length * 150), height: 620, yaw: 0, pitch: 30, labels });
+    return { content: [...(unknown.length ? [text({ unknown })] : []), image(img)] };
   } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
 });
 

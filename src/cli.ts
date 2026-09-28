@@ -20,6 +20,13 @@ if (cmd === "build") {
   writeFileSync(b, img);
   console.log(`✓ ${b} ${(img.length / 1024).toFixed(0)}KB ${Date.now() - t}ms`);
   await closeBrowser();
+} else if (cmd === "materials") {
+  // 重建材质目录缓存，并生成给 AI 读的 skills/voxel-build/materials.md
+  const { buildCatalog, catalogMarkdown, catalogPath } = await import("./core/catalog.js");
+  const c = buildCatalog();
+  writeFileSync(catalogPath(), JSON.stringify(c));
+  writeFileSync(a ?? "skills/voxel-build/materials.md", catalogMarkdown(c) + "\n");
+  console.log(`✓ ${c.entries.length} blocks → ${a ?? "skills/voxel-build/materials.md"}`);
 } else if (cmd === "textures") {
   console.log(await fetchVanillaTextures());
 } else {

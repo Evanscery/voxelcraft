@@ -1,27 +1,24 @@
-// Node 端：为模型用到的方块生成渲染规格 + 贴图图集（PNG data URL）。
+// Node 端：把模型用到的每个方块状态烘焙成四边形（原版模型优先），并生成贴图图集（PNG data URL）。
 // 图集每格 32px，16px 贴图居中并向四周环绕扩展 8px，mipmap 时不会串色。
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { blockInfo } from "../core/blocks.js";
 import { parseState } from "../core/state.js";
-import { FACES, type Faces, resolveFaces, texturesAvailable } from "../core/textures.js";
+import { texturesAvailable } from "../core/textures.js";
 import { textureDir } from "../textures/fetch-vanilla.js";
+import { FACES, type RawQuad } from "./geometry.js";
+import { bakeState } from "./models.js";
+import { colorCube, entityShape, fluidShape } from "./shapes.js";
 
 export const CELL = 32, TILE = 16, PAD = 8;
-
-export interface TileRect { cx: number; cy: number } // 图集中格子的像素原点
-export interface PageSpec { shape: string; layer: string; props: Record<string, string>; faces: Record<string, number>; grassy?: boolean }
+export { QUAD_STRIDE, type PageSpec, type TileRect } from "./spec.js";
+import type { PageSpec, TileRect } from "./spec.js";
 export interface AtlasBundle { specs: PageSpec[]; tiles: TileRect[]; atlas: string; atlasSize: [number, number] }
 
-const FALLBACK: Record<string, string> = {
-  chest: "#a0722a", bell: "#e0b030", campfire: "#6b4a2a", bed: "#b03030", sign: "#b8945f", banner: "#e8e8e8",
-  button: "#8a8a8a", pressure_plate: "#9a9a9a", head: "#6a8a5a", pot: "#b06a4a", candle: "#e8d8b0", torch: "#f0c040",
-};
 function fallbackColor(name: string): string {
-  for (const [k, c] of Object.entries(FALLBACK)) if (name.includes(k)) return c;
   let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return `#${(0x606060 + (h & 0x7f7f7f)).toString(16).padStart(6, "0").slice(-6)}`;
+  return (0x606060 + (h & 0x7f7f7f)).toString(16).padStart(6, "0").slice(-6);
 }
 
 const pngCache = new Map<string, PNG | null>();
@@ -33,65 +30,102 @@ function loadPng(name: string): PNG | null {
   return p;
 }
 
-/** 把贴图键解码为 16×16 RGBA 像素 */
-function tilePixels(keyStr: string): Uint8Array {
-  const out = new Uint8Array(TILE * TILE * 4);
-  if (keyStr.startsWith("color:")) {
-    const c = parseInt(keyStr.slice(6), 16);
+/** 贴图键 → 16×16 RGBA（取动画贴图第一帧；可带 #rrggbb 染色）；同时返回是否含透明像素 */
+function tilePixels(key: string): { px: Uint8Array; alpha: boolean } {
+  const px = new Uint8Array(TILE * TILE * 4);
+  if (key.startsWith("color:")) {
+    const c = parseInt(key.slice(6), 16);
     for (let i = 0; i < TILE * TILE; i++) {
-      const n = ((i * 7919) % 23) - 11; // 轻微噪点，避免纯色太假
-      out[i * 4] = clamp(((c >> 16) & 255) + n); out[i * 4 + 1] = clamp(((c >> 8) & 255) + n); out[i * 4 + 2] = clamp((c & 255) + n); out[i * 4 + 3] = 255;
+      const n = ((i * 7919) % 23) - 11;
+      px[i * 4] = clamp(((c >> 16) & 255) + n); px[i * 4 + 1] = clamp(((c >> 8) & 255) + n); px[i * 4 + 2] = clamp((c & 255) + n); px[i * 4 + 3] = 255;
     }
-    return out;
+    return { px, alpha: false };
   }
-  const m = /^([a-z0-9_]+)(\+overlay)?(#[0-9a-f]{6})?$/.exec(keyStr)!;
-  const base = loadPng(m[1]);
-  const tint = m[3] ? parseInt(m[3].slice(1), 16) : null;
-  const copy = (src: PNG, t: number | null, over: boolean) => {
-    for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
-      const s = (y * src.width + x) * 4, d = (y * TILE + x) * 4;
-      let r = src.data[s], g = src.data[s + 1], bl = src.data[s + 2];
-      const a = src.data[s + 3];
-      if (t !== null) { r = (r * ((t >> 16) & 255)) / 255; g = (g * ((t >> 8) & 255)) / 255; bl = (bl * (t & 255)) / 255; }
-      if (over) { if (a < 128) continue; out[d] = r; out[d + 1] = g; out[d + 2] = bl; out[d + 3] = 255; }
-      else { out[d] = r; out[d + 1] = g; out[d + 2] = bl; out[d + 3] = a; }
-    }
-  };
-  if (base) copy(base, m[2] ? null : tint, false);
-  if (m[2]) { const ov = loadPng("grass_block_side_overlay"); if (ov) copy(ov, 0x7fb238, true); }
-  return out;
+  const [name, tintHex] = key.split("#");
+  const src = loadPng(name);
+  if (!src) return tilePixels(`color:${fallbackColor(name)}`);
+  const t = tintHex ? parseInt(tintHex, 16) : null;
+  const scale = Math.max(1, Math.floor(src.width / TILE));
+  let alpha = false;
+  for (let y = 0; y < TILE; y++) for (let x = 0; x < TILE; x++) {
+    const s = (y * scale * src.width + x * scale) * 4, d = (y * TILE + x) * 4;
+    let r = src.data[s], g = src.data[s + 1], b = src.data[s + 2];
+    if (t !== null) { r = (r * ((t >> 16) & 255)) / 255; g = (g * ((t >> 8) & 255)) / 255; b = (b * (t & 255)) / 255; }
+    px[d] = r; px[d + 1] = g; px[d + 2] = b; px[d + 3] = src.data[s + 3];
+    if (src.data[s + 3] < 250) alpha = true;
+  }
+  return { px, alpha };
 }
 const clamp = (v: number) => Math.max(0, Math.min(255, v));
+
+/** 方块状态 → 原始四边形：液体 → 原版模型 → 方块实体近似 → 色块 */
+function quadsFor(name: string, props: Record<string, string>, tex: boolean): RawQuad[] {
+  const fluid = fluidShape(name);
+  if (fluid) return fluid;
+  if (tex) {
+    const baked = bakeState(name, props);
+    if (baked && !baked.empty) return baked.quads;
+    const ent = entityShape(name, props);
+    if (ent) return ent;
+    if (baked?.empty) return []; // 空气类、屏障等
+  }
+  return colorCube(fallbackColor(name));
+}
+
+const isFullFace = (q: RawQuad) => {
+  if (!q.cull) return false;
+  const ax = FACE_AXIS[q.cull], xs = [0, 1, 2].filter(i => i !== ax);
+  const vals = (i: number) => [q.p[i], q.p[3 + i], q.p[6 + i], q.p[9 + i]];
+  return xs.every(i => Math.min(...vals(i)) <= 0.001 && Math.max(...vals(i)) >= 0.999);
+};
+const FACE_AXIS: Record<string, number> = { down: 1, up: 1, north: 2, south: 2, west: 0, east: 0 };
 
 export function buildAtlas(palette: string[]): AtlasBundle {
   const tex = texturesAvailable();
   const keys: string[] = [], keyIdx = new Map<string, number>();
   const tileOf = (k: string) => { let i = keyIdx.get(k); if (i === undefined) { i = keys.length; keys.push(k); keyIdx.set(k, i); } return i; };
-  const specs: PageSpec[] = palette.map(state => {
-    const st = parseState(state), info = blockInfo(st.name);
-    let faces: Faces | null = tex ? resolveFaces(st.name, st.props) : null;
-    let shape: string = info.shape;
-    if (!faces) {
-      const c = `color:${fallbackColor(st.name).slice(1)}`;
-      faces = { up: c, down: c, north: c, south: c, east: c, west: c };
-      if (tex) shape = "fallback"; // 有贴图库但此方块无法渲染（告示牌、床等）：画个小方块示意
-    }
-    const f: Record<string, number> = {};
-    for (const face of FACES) f[face] = tileOf(faces[face] || "color:ff00ff");
-    return { shape, layer: info.layer, props: st.props, faces: f, grassy: st.name === "grass_block" || undefined };
+  const raw = palette.map(state => {
+    const st = parseState(state);
+    const quads = quadsFor(st.name, st.props, tex).map(q => ({ q, tile: tileOf(q.tint ? `${q.tex}${q.tint}` : q.tex) }));
+    return { st, quads };
   });
+  const grassTop = keyIdx.has("grass_block_top#91bd59") ? tileOf("grass_block_top#91bd59") : undefined;
+
+  // 图集
   const perRow = Math.max(1, Math.ceil(Math.sqrt(keys.length)));
   const w = pow2(perRow * CELL), rows = Math.ceil(keys.length / (w / CELL)), h = pow2(Math.max(1, rows) * CELL);
   const png = new PNG({ width: w, height: h });
+  const alphaOf: boolean[] = [];
   const tiles: TileRect[] = keys.map((k, i) => {
     const cx = (i % (w / CELL)) * CELL, cy = Math.floor(i / (w / CELL)) * CELL;
-    const px = tilePixels(k);
+    const { px, alpha } = tilePixels(k);
+    alphaOf[i] = alpha;
     for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) {
       const sx = (x - PAD + TILE) % TILE, sy = (y - PAD + TILE) % TILE;
       const s = (sy * TILE + sx) * 4, d = ((cy + y) * w + cx + x) * 4;
       png.data[d] = px[s]; png.data[d + 1] = px[s + 1]; png.data[d + 2] = px[s + 2]; png.data[d + 3] = px[s + 3];
     }
     return { cx, cy };
+  });
+
+  const specs: PageSpec[] = raw.map(({ st, quads }) => {
+    const info = blockInfo(st.name);
+    const q: number[] = [];
+    for (const { q: r, tile } of quads) {
+      const t = tiles[tile];
+      q.push(...r.p);
+      for (let i = 0; i < 4; i++) q.push((t.cx + PAD + r.uv[i * 2]) / w, 1 - (t.cy + PAD + r.uv[i * 2 + 1]) / h);
+      q.push(...r.n, r.cull ? FACES.indexOf(r.cull) : -1, tile, alphaOf[tile] ? 1 : 0);
+    }
+    const translucent = info.layer === "translucent";
+    const anyAlpha = quads.some(x => alphaOf[x.tile]);
+    // 六个方向都有完整且不透明的面 → 视为完整不透明方块
+    const full = !translucent && FACES.every(f => quads.some(x => x.q.cull === f && !alphaOf[x.tile] && isFullFace(x.q)));
+    const merge = st.name.endsWith("_leaves") ? "leaves" : st.name === "water" ? "water" : st.name === "lava" ? "lava" : /glass$/.test(st.name) ? st.name : undefined;
+    return {
+      layer: translucent ? "translucent" : anyAlpha && !full ? "cutout" : "opaque",
+      q, full, merge, grassTop: st.name === "grass_block" ? grassTop : undefined,
+    };
   });
   const atlas = "data:image/png;base64," + PNG.sync.write(png).toString("base64");
   return { specs, tiles, atlas, atlasSize: [w, h] };
