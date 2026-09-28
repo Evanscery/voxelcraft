@@ -255,6 +255,22 @@ export class Builder {
     return null;
   }
 
+  /** 地形地面高度：只认 terrain() 放置的方块（屋顶、平台等建筑构件不算地面），没有则返回 null */
+  terrainY(x: number, z: number): number | null {
+    for (let y = this.maxY - this.xf.t[1]; y >= this.minY - this.xf.t[1]; y--) {
+      const w = this.toWorld(x, y, z);
+      if (!this.meta.terrain.has(key3(w))) continue;
+      const s = this.get([x, y, z]);
+      if (s && isGround(parseState(s).name)) return y;
+    }
+    return null;
+  }
+  /** 局部坐标处是否为「非地形」方块（建筑构件） */
+  isBuilt(p: V3): boolean {
+    const w = this.toWorld(p[0], p[1], p[2]);
+    return this.world.getId(w[0], w[1], w[2]) !== undefined && !this.meta.terrain.has(key3(w));
+  }
+
   /** 在 fn 内放置的方块标记为「地形」（分析时和建筑分开统计） */
   asTerrain(fn: () => void) { this.terrainDepth++; try { fn(); } finally { this.terrainDepth--; } }
 }

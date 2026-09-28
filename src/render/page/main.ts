@@ -287,7 +287,7 @@ async function viewer(p: Payload, root: HTMLElement) {
   cam.position.copy(sb.center).add(new THREE.Vector3(1, 0.7, 1).normalize().multiplyScalar(sb.radius * 2.6));
   const ctl = new OrbitControls(cam, gl.domElement);
   ctl.target.copy(sb.center); ctl.enableDamping = true;
-  const slider = document.getElementById("cut") as HTMLInputElement | null;
+  const slider = (root.querySelector("input.cut") ?? document.getElementById("cut")) as HTMLInputElement | null;
   if (slider) {
     slider.min = String(p.bounds.min[1]); slider.max = String(p.bounds.max[1]); slider.value = slider.max;
     slider.oninput = async () => {
@@ -296,7 +296,11 @@ async function viewer(p: Payload, root: HTMLElement) {
       sb = next;
     };
   }
-  const resize = () => { gl.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); };
+  // 按容器尺寸渲染（可嵌入报告页面，也可全屏）
+  const resize = () => {
+    const w = root.clientWidth || innerWidth, h = root.clientHeight || innerHeight;
+    gl.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix();
+  };
   addEventListener("resize", resize); resize();
   const sky = skyTexture();
   gl.setAnimationLoop(() => { ctl.update(); sb.scene.background = sky; gl.render(sb.scene, cam); });

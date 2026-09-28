@@ -93,6 +93,17 @@ describe("结构与地形", () => {
     expect(b.world.get(3, 5, 3)?.name).not.toBe("oak_planks"); // x=2 的柱子在 y=5 还埋在地里，贯不应连过去
     expect(b.world.get(6, 5, 3)?.name).toBe("oak_planks");
   });
+  it("树只种在地形上：屋檐下的树不会被种到屋顶上，冲突时跳过并报告", () => {
+    const b = mk();
+    b.terrain({ rect: [[0, 0], [30, 30]], height: 5, surface: "grass_block" });
+    b.room({ rect: [[8, 8], [20, 20]], y: 6, height: 4, wall: "stone" });
+    b.roof({ rect: [[8, 8], [20, 20]], y: 10, type: "hip", overhang: 3, material: "oak" });
+    expect(b.tree({ at: [6, 14], kind: "oak" })).toBe(false); // 在屋檐下
+    expect(b.issues.some(i => i.type === "tree_blocked")).toBe(true);
+    const planted = b.forest({ rect: [[0, 0], [30, 30]], count: 6, minDist: 4 });
+    for (const [x, z] of planted) expect(Math.min(Math.abs(x - 14), Math.abs(z - 14))).toBeGreaterThan(6);
+    expect(analyze(b).floating.blocks).toBe(0);
+  });
   it("未知方块给出行号和候选", () => {
     const b = new Dsl({ isKnown: n => n !== "hiwada", suggest: () => ["spruce_planks"] });
     b.set([0, 0, 0], "hiwada");

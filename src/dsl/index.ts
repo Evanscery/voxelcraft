@@ -238,8 +238,9 @@ export class Dsl extends Builder {
     const hf = typeof o.height === "number" ? () => o.height as number : o.height;
     const auto = o.auto ?? o.surface === undefined;
     const surface = o.surface ?? "grass_block", sub = o.sub ?? "dirt", core = o.core ?? "stone", sd = o.subDepth ?? 3;
-    const rock = o.rock ?? this.mix({ stone: 5, andesite: 3, cobblestone: 1, tuff: 1 });
-    const scree = o.scree ?? this.mix({ coarse_dirt: 3, grass_block: 3, rooted_dirt: 1, gravel: 1 });
+    // 默认材质按平滑噪声成片分布（岩层、土斑成簇），避免逐块随机造成的斑驳噪点
+    const rock = o.rock ?? ((x: number, y: number, z: number) => (this.noise(x + y, z - y, 6, 11) < 0.55 ? "stone" : "andesite"));
+    const scree = o.scree ?? ((x: number, _y: number, z: number) => { const n = this.noise(x, z, 5, 12); return n < 0.5 ? "grass_block" : n < 0.8 ? "coarse_dirt" : "rooted_dirt"; });
     const H = (x: number, z: number) => Math.round(hf(x, z));
     let bottom = o.bottom;
     if (bottom === undefined) {
@@ -278,8 +279,9 @@ export class Dsl extends Builder {
    */
   tree(o: { at: V2; kind?: "oak" | "spruce" | "pine" | "birch" | "cherry" | "dark_oak" | "maple"; height?: number; radius?: number }) {
     const kind = o.kind ?? "oak", [x, z] = o.at;
-    const g = this.groundY(x, z);
-    if (g === null) { this.issue("no_ground", `tree at [${x},${z}] 下方没有地面`); return; }
+    // 只在地形上种树（屋顶、平台不算地面）
+    const g = this.terrainY(x, z) ?? this.groundY(x, z);
+    if (g === null) { this.issue("no_ground", `tree at [${x},${z}] 下方没有地面`); return false; }
     const r0 = (i: number) => this.rand(x * 7 + i, g, z * 13 - i);
     const conifer = kind === "spruce" || kind === "pine";
     const woodKind = kind === "pine" ? "spruce" : kind === "maple" ? "oak" : kind;
@@ -288,6 +290,14 @@ export class Dsl extends Builder {
     const h = o.height ?? Math.round((conifer ? 9 : kind === "cherry" ? 5 : 6) * (0.8 + r0(1) * 0.45));
     const r = o.radius ?? Math.round((conifer ? 3 : 4) * (0.8 + r0(2) * 0.4));
     const base = g + 1;
+    // 净空检查：树干与树冠占用的空间里若有建筑构件，就不种（否则树会穿过屋顶、平台）
+    const reach = r + 2;
+    for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) {
+      if (dx * dx + dz * dz > reach * reach) continue;
+      for (let y = base; y <= base + h + r + 1; y++) {
+        if (this.isBuilt([x + dx, y, z + dz])) { this.issue("tree_blocked", "树与建筑构件冲突（树冠或树干会穿过建筑），已跳过；请把树移到离建筑更远处", [x, g, z]); return false; }
+      }
+    }
     const placed: V3[] = [];
     const leaf = (p: V3) => { if (this.isEmpty(p)) { this.set(p, leaves); placed.push(p); } };
     // 去掉随机稀疏后与树冠断开的孤立叶子
@@ -352,6 +362,7 @@ export class Dsl extends Builder {
       }
       prune();
     });
+    return true;
   }
 
   /**
@@ -368,10 +379,22 @@ export class Dsl extends Builder {
       if (out.some(p => Math.hypot(p[0] - x, p[1] - z) < minD)) continue;
       let pick = this.rand(i, seed, 3) * total, kind = kinds[0][0];
       for (const [k, w] of kinds) { if ((pick -= w) < 0) { kind = k; break; } }
-      out.push([x, z]);
-      this.tree({ at: [x, z], kind: kind as any });
+      if (this.treeBlocked(x, z)) continue; // 与建筑冲突的位置换一个点，不计入数量
+      if (this.tree({ at: [x, z], kind: kind as any })) out.push([x, z]);
     }
     return out;
+  }
+
+  /** forest 撒点时的静默预检：该点附近（冠幅上限）是否有建筑构件 */
+  private treeBlocked(x: number, z: number): boolean {
+    const g = this.terrainY(x, z) ?? this.groundY(x, z);
+    if (g === null) return true;
+    const reach = 7;
+    for (let dx = -reach; dx <= reach; dx++) for (let dz = -reach; dz <= reach; dz++) {
+      if (dx * dx + dz * dz > reach * reach) continue;
+      for (let y = g + 1; y <= g + 16; y++) if (this.isBuilt([x + dx, y, z + dz])) return true;
+    }
+    return false;
   }
 
   /** 方向工具：把 (dx,dz) 转为 north/east/south/west */

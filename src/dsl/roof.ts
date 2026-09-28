@@ -7,7 +7,7 @@ export interface RoofMaterial { stairs: string; slab: string; full: string }
 export interface RoofOptions {
   /** 墙体外轮廓（屋檐在此基础上外挑 overhang） */
   rect: Rect;
-  /** 最低一排屋檐方块所在的 y（通常 = 墙顶 y + 1） */
+  /** 墙线处屋面方块的 y（通常 = 墙顶 y + 1）；出檐部分会按坡度低于它 */
   y: number;
   type?: "gable" | "hip" | "irimoya" | "shed" | "pyramid" | "flat";
   /** 屋脊方向，默认沿长边 */
@@ -87,9 +87,13 @@ export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o
   };
 
   const inGable = (u: number) => Math.min(u - U1, U2 - u) >= inset;
+  // y 是墙线处的屋面高度：整个曲面下移「墙线处的基础高度」，出檐部分自然低于墙顶、压住墙体
+  const kk = Math.min(0.85, curve * 0.75);
+  const prof = (d: number, D: number) => (D > 0 ? pitch * D * ((1 - kk) * (d / D) + kk * (d / D) ** 2) : 0);
+  const wallOff = type === "flat" ? 0 : type === "shed" ? prof(ov, (o.rise === "east" || o.rise === "west" ? X2 - X1 : Z2 - Z1)) : prof(ov, Dv);
   const q = (u: number, v: number): number | null => {
     const h = H(u, v);
-    return h === null ? null : o.y + 1 + Math.round(h * 2) / 2;
+    return h === null ? null : o.y + 1 + Math.round((h - wallOff) * 2) / 2;
   };
 
   const tops = new Map<string, number>();
@@ -162,7 +166,7 @@ export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o
     // 四坡面继续延伸到退进的山墙脚下（填满退进区的底），山墙从该四坡面之上起砌
     const hipTop = (u: number, v: number) => {
       const du = Math.min(u - U1, U2 - u), dv = Math.min(v - V1, V2 - v), t = Math.min(du, dv) / Dv, k = Math.min(0.85, curve * 0.75);
-      const sq = o.y + 1 + Math.round(pitch * Dv * ((1 - k) * t + k * t * t) * 2) / 2;
+      const sq = o.y + 1 + Math.round((pitch * Dv * ((1 - k) * t + k * t * t) - wallOff) * 2) / 2;
       return { cellY: Number.isInteger(sq) ? sq - 1 : Math.floor(sq), half: !Number.isInteger(sq) };
     };
     for (const side of [1, -1]) {
