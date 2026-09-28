@@ -113,6 +113,47 @@ describe("举折剖面", () => {
   });
 });
 
+describe("推广构件", () => {
+  it("拱桥：对称、无悬空、中央最高", () => {
+    const b = mk();
+    b.fill([-3, 0, -2], [3, 4, -1], "stone"); b.fill([-3, 0, 17], [3, 4, 18], "stone");
+    const r = b.bridge({ from: [0, 0], to: [0, 16], y: 4, width: 3, rise: 4 })!;
+    expect(r.topY).toBeGreaterThan(5);
+    const a = analyze(b);
+    expect(a.floating.blocks).toBe(0);
+    expect(a.symmetry.z).toBe(1);
+  });
+  it("崖壁剖面：单调、端点正确、中段最陡", () => {
+    const f = mk().cliffProfile({ height: 12, width: 10 });
+    expect(f(-1)).toBe(0); expect(f(10)).toBe(12);
+    let prev = -1, maxStep = 0, at = 0;
+    for (let d = 0; d <= 10; d++) { expect(f(d)).toBeGreaterThanOrEqual(prev); if (f(d) - prev > maxStep && d > 0) { maxStep = f(d) - prev; at = d; } prev = f(d); }
+    expect(at).toBeGreaterThan(2); expect(at).toBeLessThan(9);
+  });
+  it("望柱栏杆、础石、地板纹样、斗栱", () => {
+    const b = mk();
+    b.floor({ rect: [[0, 0], [8, 8]], y: 0, block: "spruce_planks", pattern: "border", alt: "dark_oak_planks" });
+    expect(b.world.get(0, 0, 4)?.name).toBe("dark_oak_planks");
+    expect(b.world.get(4, 0, 4)?.name).toBe("spruce_planks");
+    b.railing({ path: [[0, 0], [8, 0]], y: 1, style: "balustrade", block: "spruce_fence" });
+    expect(b.world.get(0, 2, 0)?.name).toBe("stripped_spruce_log");
+    expect(b.world.get(1, 2, 0)?.name).toBe("spruce_slab");
+    b.pillar({ at: [4, 4], bottom: 1, top: 5, block: "oak_log", base: "stone" });
+    expect(b.world.get(4, 1, 4)?.name).toBe("stone");
+    expect(b.world.get(4, 2, 4)?.name).toBe("oak_log");
+    b.corbels({ rect: [[2, 2], [6, 6]], y: 6, block: "oak_stairs", depth: 2, every: 4, style: "bracket" });
+    expect(b.world.get(1, 7, 0)?.name).toBe("oak_stairs");
+  });
+  it("地被只长在草方块上", () => {
+    const b = mk();
+    b.terrain({ rect: [[0, 0], [20, 20]], height: 3, surface: "grass_block" });
+    b.fill([0, 3, 0], [20, 3, 5], "stone");
+    const n = b.groundCover({ rect: [[0, 0], [20, 20]], density: 0.5 });
+    expect(n).toBeGreaterThan(20);
+    for (let x = 0; x <= 20; x++) for (let z = 0; z <= 5; z++) expect(b.world.get(x, 4, z) ?? null).toBeNull();
+  });
+});
+
 describe("结构与地形", () => {
   it("bottom:'ground' 的柱子落到坡地并被判定为落地", () => {
     const b = mk();

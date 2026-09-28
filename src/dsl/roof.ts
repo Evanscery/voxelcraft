@@ -259,7 +259,9 @@ export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o
     }
   }
   // 屋脊两端收头：加高并向外挑出一格倒置楼梯，形成鬼瓦式的起翘
-  const ends = o.ridgeEnds ?? (rh > 0 && type !== "pyramid" ? 1 : 0);
+  // 屋脊太短（小四坡顶）时不做收头，否则两端鬼瓦会叠成 U 形
+  const ridgeLen = peaks.length ? Math.max(...peaks.map(p => p[0])) - Math.min(...peaks.map(p => p[0])) + 1 : 0;
+  const ends = o.ridgeEnds ?? (rh > 0 && type !== "pyramid" && ridgeLen >= 5 ? 1 : 0);
   if (ends > 0 && peaks.length) {
     const uMin = Math.min(...peaks.map(p => p[0])), uMax = Math.max(...peaks.map(p => p[0]));
     const rb = o.ridgeBlock ?? mat.full;

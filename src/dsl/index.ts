@@ -3,6 +3,8 @@ import { blockInfo } from "../core/blocks.js";
 import { CW, DIR_VEC, type Dir, OPPOSITE, parseState, vecToDir } from "../core/state.js";
 import { Builder, type BlockArg, type PillarMeta, type Rect, type V2, type V3, type Validator } from "./builder.js";
 import { buildRoof, type RoofOptions } from "./roof.js";
+import { buildBridge, cliffProfile, type BridgeOptions, type CliffOptions } from "./parts.js";
+import { profile, type ProfileOptions } from "./profile.js";
 
 export type { V2, V3, Rect, BlockArg };
 
@@ -15,7 +17,7 @@ export class Dsl extends Builder {
    * 竖柱。bottom 可以是数字或 "ground"（自动向下落到地面，柱脚埋入 1 格）。
    * 原木类方块自动 axis=y；size=2 为 2×2 粗柱（at 为西北角）。
    */
-  pillar(o: { at: V2; top: number; bottom?: number | "ground"; block?: string; size?: number }): PillarMeta {
+  pillar(o: { at: V2; top: number; bottom?: number | "ground"; block?: string; size?: number; base?: string; baseHeight?: number }): PillarMeta {
     const size = o.size ?? 1, block = o.block ?? "stripped_spruce_log";
     const [x, z] = o.at;
     let bottom: number;
@@ -29,7 +31,13 @@ export class Dsl extends Builder {
       bottom = g; // 埋入地面一格：替换地表方块
     } else bottom = o.bottom;
     const props = blockInfo(parseState(block).name).shape === "axis" ? { axis: "y" } : undefined;
-    for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) for (let y = bottom; y <= o.top; y++) this.set([x + i, y, z + j], block, props);
+    // 础石：柱脚（落地时含埋入地面的一格）换成 base，露出 baseHeight 格
+    const grounded = o.bottom === undefined || o.bottom === "ground";
+    const baseTop = o.base ? (grounded ? bottom : bottom - 1) + (o.baseHeight ?? 1) : bottom - 1;
+    for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) for (let y = bottom; y <= o.top; y++) {
+      if (y <= baseTop) this.set([x + i, y, z + j], o.base!);
+      else this.set([x + i, y, z + j], block, props);
+    }
     const w = this.toWorld(x, bottom, z);
     const meta = { x: w[0], z: w[2], bottom: w[1], top: w[1] + (o.top - bottom), size };
     this.meta.pillars.push(meta);
@@ -37,11 +45,11 @@ export class Dsl extends Builder {
   }
 
   /** 柱网：xs × zs 的每个交点立一根柱。返回柱子列表（可传给 tieBeams） */
-  pillarGrid(o: { xs: number[]; zs: number[]; top: number; bottom?: number | "ground"; block?: string; size?: number; skip?: V2[] }): PillarMeta[] {
+  pillarGrid(o: { xs: number[]; zs: number[]; top: number; bottom?: number | "ground"; block?: string; size?: number; skip?: V2[]; base?: string; baseHeight?: number }): PillarMeta[] {
     const out: PillarMeta[] = [];
     for (const x of o.xs) for (const z of o.zs) {
       if (o.skip?.some(s => s[0] === x && s[1] === z)) continue;
-      out.push(this.pillar({ at: [x, z], top: o.top, bottom: o.bottom, block: o.block, size: o.size }));
+      out.push(this.pillar({ at: [x, z], top: o.top, bottom: o.bottom, block: o.block, size: o.size, base: o.base, baseHeight: o.baseHeight }));
     }
     return out;
   }
@@ -85,24 +93,48 @@ export class Dsl extends Builder {
     }
   }
 
-  /** 平面（楼板/地板） */
-  floor(o: { rect: Rect; y: number; block: BlockArg }) {
-    const [[x1, z1], [x2, z2]] = o.rect;
-    this.fill([x1, o.y, z1], [x2, o.y, z2], o.block);
+  /**
+   * 平面（楼板/地板）。pattern 用 alt 方块做纹样：border 镶边、stripes-x/stripes-z 条纹（木地板的铺向）、checker 棋盘。
+   */
+  floor(o: { rect: Rect; y: number; block: BlockArg; pattern?: "border" | "stripes-x" | "stripes-z" | "checker"; alt?: string; every?: number }) {
+    const [[x1, z1], [x2, z2]] = norm(o.rect);
+    if (!o.pattern || !o.alt) { this.fill([x1, o.y, z1], [x2, o.y, z2], o.block); return; }
+    const k = Math.max(1, o.every ?? (o.pattern === "checker" ? 1 : 2));
+    const useAlt = (x: number, z: number) =>
+      o.pattern === "border" ? x === x1 || x === x2 || z === z1 || z === z2
+        : o.pattern === "stripes-x" ? ((z - z1) % (2 * k)) >= k
+          : o.pattern === "stripes-z" ? ((x - x1) % (2 * k)) >= k
+            : (Math.floor((x - x1) / k) + Math.floor((z - z1) / k)) % 2 === 1;
+    for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) this.set([x, o.y, z], useAlt(x, z) ? o.alt : o.block);
   }
 
-  /** 沿折线的栏杆（折线各段需轴对齐）。block 默认云杉栅栏 */
-  railing(o: { path: V2[]; y: number; block?: string; closed?: boolean; gaps?: V2[]; cap?: string }) {
-    const block = o.block ?? "spruce_fence";
+  /**
+   * 沿折线的栏杆（折线各段需轴对齐）。block 默认云杉栅栏。
+   * style: fence 单层栅栏；balustrade 栅栏 + 台阶扶手 + 每 every 格一根望柱（远看清晰、有体量）；
+   * parapet 实心矮墙（block 用整块或墙，cap 压顶）。
+   */
+  railing(o: { path: V2[]; y: number; block?: string; closed?: boolean; gaps?: V2[]; cap?: string; style?: "fence" | "balustrade" | "parapet"; post?: string; every?: number }) {
+    const style = o.style ?? "fence";
+    const block = o.block ?? (style === "parapet" ? "stone_bricks" : "spruce_fence");
+    const wood = block.replace(/^minecraft:/, "").replace(/_(fence|wall|planks)$/, "");
+    const known = (n: string) => this.v.isKnown(n);
+    const cap = o.cap ?? (style === "balustrade" ? [`${wood}_slab`, "spruce_slab"].find(known) : style === "parapet" ? [`${wood}_slab`, `${wood.replace(/s$/, "")}_slab`].find(known) : undefined);
+    const post = style === "balustrade" ? o.post ?? [`stripped_${wood}_log`, `${wood}_planks`, `${wood}_log`].find(known) ?? block : o.post;
+    const every = Math.max(2, o.every ?? 4);
     const pts = o.closed ? [...o.path, o.path[0]] : o.path;
+    let run = 0;
     for (let i = 0; i + 1 < pts.length; i++) {
       const [a, c] = [pts[i], pts[i + 1]];
       const n = Math.max(Math.abs(c[0] - a[0]), Math.abs(c[1] - a[1]));
       for (let t = 0; t <= n; t++) {
         const x = Math.round(a[0] + ((c[0] - a[0]) * t) / (n || 1)), z = Math.round(a[1] + ((c[1] - a[1]) * t) / (n || 1));
-        if (o.gaps?.some(g => g[0] === x && g[1] === z)) continue;
-        this.set([x, o.y, z], block);
-        if (o.cap) this.set([x, o.y + 1, z], o.cap);
+        if (o.gaps?.some(g => g[0] === x && g[1] === z)) { run = 0; continue; }
+        if (t === 0 && i > 0) continue; // 折点只放一次
+        const isPost = post !== undefined && (run % every === 0 || t === n || t === 0);
+        run++;
+        const capProps = cap?.endsWith("_slab") ? { type: "bottom" } : undefined;
+        if (isPost) { this.set([x, o.y, z], post!, axisY(post!)); if (cap) this.set([x, o.y + 1, z], post!, axisY(post!)); if (cap) this.set([x, o.y + 2, z], cap, capProps); }
+        else { this.set([x, o.y, z], block); if (cap) this.set([x, o.y + 1, z], cap, capProps); }
       }
     }
   }
@@ -191,7 +223,7 @@ export class Dsl extends Builder {
    * 斗栱/挑檐托架：沿矩形外周、从墙线向外逐层挑出倒置楼梯，承托屋檐。
    * depth=挑出层数；every=每隔几格一组（1 为连续的叠涩檐口）；y=最下一层高度。
    */
-  corbels(o: { rect: Rect; y: number; block: string; depth?: number; every?: number }) {
+  corbels(o: { rect: Rect; y: number; block: string; depth?: number; every?: number; style?: "step" | "bracket"; arm?: string }) {
     const [[x1, z1], [x2, z2]] = norm(o.rect), depth = o.depth ?? 2, every = Math.max(1, o.every ?? 1);
     const sides: { dir: Dir; pts: V2[] }[] = [
       { dir: "north", pts: this.range(x1, x2).map(x => [x, z1] as V2) }, { dir: "south", pts: this.range(x1, x2).map(x => [x, z2] as V2) },
@@ -206,9 +238,26 @@ export class Dsl extends Builder {
           this.set([x + dx * d, o.y + d - 1, z + dz * d], o.block, { facing: OPPOSITE[dir], half: "top" });
           for (let k = 1; k < d; k++) this.set([x + dx * k, o.y + d - 1, z + dz * k], o.block, { facing: OPPOSITE[dir], half: "top" });
         }
+        // 斗栱式：最外一层向左右各伸出一臂（一斗三升），托架呈 T 形，朵朵分明
+        if (o.style === "bracket") {
+          const [px, pz] = [dz, dx], top = o.y + depth - 1;
+          for (const s of [1, -1]) {
+            const p: V3 = [x + dx * depth + px * s, top, z + dz * depth + pz * s];
+            this.set(p, o.arm ?? o.block, { facing: vecToDir(-px * s, -pz * s), half: "top" });
+          }
+        }
       });
     }
   }
+
+  /** 拱桥（举折曲线：两端陡、中央缓），详见 dsl-reference.md */
+  bridge(o: BridgeOptions) { return buildBridge(this, o); }
+
+  /** 分段曲线（举折）：返回 {segs, heights, total}，可用于任何「由缓到陡」的剖面 */
+  profile(o: ProfileOptions) { return profile(o); }
+
+  /** 崖壁剖面：返回 d → 高度的函数（坡脚缓 → 崖面陡 → 坡顶圆角），配合 terrain 使用 */
+  cliffProfile(o: CliffOptions) { return cliffProfile(o); }
 
   /** 屋顶（gable 双坡 / hip 四坡 / irimoya 入母屋 / shed 单坡 / pyramid / flat），详见 dsl-reference.md */
   roof(o: RoofOptions) { return buildRoof(this, o); }
@@ -369,20 +418,56 @@ export class Dsl extends Builder {
    * 在区域内自然地散布树木：按最小间距随机撒点，避开 avoid 矩形，树种按权重混合。
    * 返回种下的位置。
    */
-  forest(o: { rect: Rect; count: number; kinds?: Record<string, number>; minDist?: number; avoid?: Rect[]; seed?: number }) {
+  forest(o: {
+    rect: Rect; count: number; kinds?: Record<string, number>; minDist?: number; avoid?: Rect[]; seed?: number;
+    /** 疏密：(x,z) → 0..1 的接受概率。默认按平滑噪声成簇（林间留出空地），传 () => 1 为均匀撒点 */
+    mask?: (x: number, z: number) => number;
+  }) {
     const [[x1, z1], [x2, z2]] = norm(o.rect), minD = o.minDist ?? 5, seed = o.seed ?? 0;
+    const mask = o.mask ?? ((x: number, z: number) => this.smoothstep(0.3, 0.6, this.noise(x, z, 18, seed + 5)));
     const kinds = Object.entries(o.kinds ?? { oak: 1 }), total = kinds.reduce((a, k) => a + k[1], 0);
     const out: V2[] = [];
     for (let i = 0; i < o.count * 30 && out.length < o.count; i++) {
       const x = Math.round(x1 + this.rand(i, seed, 1) * (x2 - x1)), z = Math.round(z1 + this.rand(i, seed, 2) * (z2 - z1));
       if (o.avoid?.some(r => { const [[a, c], [bb, d]] = norm(r); return x >= a - 2 && x <= bb + 2 && z >= c - 2 && z <= d + 2; })) continue;
       if (out.some(p => Math.hypot(p[0] - x, p[1] - z) < minD)) continue;
+      if (this.rand(i, seed, 4) > mask(x, z)) continue;
       let pick = this.rand(i, seed, 3) * total, kind = kinds[0][0];
       for (const [k, w] of kinds) { if ((pick -= w) < 0) { kind = k; break; } }
       if (this.treeBlocked(x, z)) continue; // 与建筑冲突的位置换一个点，不计入数量
       if (this.tree({ at: [x, z], kind: kind as any })) out.push([x, z]);
     }
     return out;
+  }
+
+  /**
+   * 地被：在草方块地表上撒草丛、蕨、花、灌木（近景细节）。density 为每格概率，mask 控制疏密（默认成片）。
+   * kinds 的键可以是任意植物方块，两格高的（tall_grass、large_fern、rose_bush…）自动放上下两半；"bush" 为一格树叶灌木。
+   */
+  groundCover(o: { rect: Rect; density?: number; kinds?: Record<string, number>; mask?: (x: number, z: number) => number; avoid?: Rect[]; seed?: number }) {
+    const [[x1, z1], [x2, z2]] = norm(o.rect), seed = o.seed ?? 0, dens = o.density ?? 0.18;
+    const kinds = Object.entries(o.kinds ?? { short_grass: 10, fern: 3, tall_grass: 2, bush: 1.2, dandelion: 0.4, poppy: 0.4, azure_bluet: 0.4, oxeye_daisy: 0.3 });
+    const total = kinds.reduce((a, k) => a + k[1], 0);
+    const mask = o.mask ?? ((x: number, z: number) => 0.25 + 0.75 * this.smoothstep(0.35, 0.7, this.noise(x, z, 9, seed + 17)));
+    const TALL = new Set(["tall_grass", "large_fern", "rose_bush", "lilac", "peony", "sunflower"]);
+    let n = 0;
+    this.asTerrain(() => {
+      for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) {
+        if (o.avoid?.some(r => { const [[a, c], [bb, d]] = norm(r); return x >= a && x <= bb && z >= c && z <= d; })) continue;
+        if (this.rand(x, seed + 91, z) > dens * mask(x, z)) continue;
+        const g = this.terrainY(x, z);
+        if (g === null || !/grass_block|podzol|moss_block/.test(this.get([x, g, z]) ?? "") || !this.isEmpty([x, g + 1, z])) continue;
+        let pick = this.rand(x, seed + 92, z) * total, kind = kinds[0][0];
+        for (const [k, w] of kinds) { if ((pick -= w) < 0) { kind = k; break; } }
+        if (kind === "bush") { this.set([x, g + 1, z], "oak_leaves", { persistent: "true" }); n++; continue; }
+        if (TALL.has(kind)) {
+          if (!this.isEmpty([x, g + 2, z])) continue;
+          this.set([x, g + 1, z], kind, { half: "lower" }); this.set([x, g + 2, z], kind, { half: "upper" });
+        } else this.set([x, g + 1, z], kind);
+        n++;
+      }
+    });
+    return n;
   }
 
   /** forest 撒点时的静默预检：该点附近（冠幅上限）是否有建筑构件 */
@@ -400,6 +485,8 @@ export class Dsl extends Builder {
   /** 方向工具：把 (dx,dz) 转为 north/east/south/west */
   dir(dx: number, dz: number): Dir { return vecToDir(dx, dz); }
 }
+
+const axisY = (block: string) => (blockInfo(parseState(block).name).shape === "axis" ? { axis: "y" } : undefined);
 
 function norm(r: Rect): Rect {
   return [[Math.min(r[0][0], r[1][0]), Math.min(r[0][1], r[1][1])], [Math.max(r[0][0], r[1][0]), Math.max(r[0][1], r[1][1])]];

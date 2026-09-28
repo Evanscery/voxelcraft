@@ -35,8 +35,8 @@ b.repeat(5, [6,0,0], (b, i) => { ... })                            // 重复 5 �
 
 ## 结构构件
 
-### `pillar({at:[x,z], top, bottom?, block?, size?})`
-竖柱。`bottom` 为数字，或 `"ground"`（默认），表示自动落到地面并插入地表 1 格。原木自动 `axis=y`。`size:2` 为 2×2 粗柱，at 为西北角。返回 `{x,z,bottom,top,size}`。
+### `pillar({at:[x,z], top, bottom?, block?, size?, base?, baseHeight=1})`
+竖柱。`base` 为础石方块（如 `"polished_andesite"`、`"stone"`），替换柱脚最下 `baseHeight` 格（落地柱含埋入地面的那一格）；清水寺舞台、木构殿堂的柱子都应有础石。`bottom` 为数字，或 `"ground"`（默认），表示自动落到地面并插入地表 1 格。原木自动 `axis=y`。`size:2` 为 2×2 粗柱，at 为西北角。返回 `{x,z,bottom,top,size}`。
 
 ### `pillarGrid({xs:[...], zs:[...], top, bottom?, block?, size?, skip?:[[x,z],...]})`
 柱网，xs×zs 的每个交点立一根柱，返回柱子数组。坡地上每根柱子各自落地，所以长度不同。
@@ -47,14 +47,16 @@ b.repeat(5, [6,0,0], (b, i) => { ... })                            // 重复 5 �
 ### `tieBeams({pillars, levels:[y...], block?, extend=1, dirs?:["x","z"]})`
 穿枋 / 贯：在每个高度把同一行的柱子横向串起来，两端各伸出 `extend` 格。只连接该高度上存在的柱子（坡地上低处的贯自动变短）。不会覆盖柱子。
 
-### `floor({rect, y, block})`
-一层平板。
+### `floor({rect, y, block, pattern?, alt?, every?})`
+一层平板。`pattern` 配合 `alt` 方块做纹样：`"border"` 镶边、`"stripes-x"` / `"stripes-z"` 条纹（木地板的铺向，`every` 为条宽，默认 2）、`"checker"` 棋盘。大面积地板（舞台、广场）用条纹或镶边会有方向感、不显得单调。
 
 ### `deck({rect, y, block, railing?, edge?, openings?:[[x,z]...]})`
 平台 = 地板 + 周边栏杆（在 y+1）。`railing:false` 不要栏杆；`edge` 在地板下一圈加封边；`openings` 指定栏杆留口的位置。
 
-### `railing({path:[[x,z],...], y, block?, closed?, gaps?, cap?})`
+### `railing({path:[[x,z],...], y, block?, closed?, gaps?, cap?, style?, post?, every=4})`
 沿折线放栏杆（各段必须轴对齐），默认 `spruce_fence`。`cap` 在栏杆上再加一层（如 `spruce_slab`）作扶手。
+- `style:"balustrade"`：栅栏 + 台阶扶手 + 每 `every` 格一根两格高的望柱（`post`，默认同族去皮原木，顶上再压一片台阶）。远看有体量、轮廓清楚，**舞台、回廊、桥推荐用它**。
+- `style:"parapet"`：实心矮墙（`block` 用整块或墙，`cap` 压顶），适合石台、城墙。
 
 ### `wall({from:[x,z], to:[x,z], y, height, block, frame?, windows?})`
 直墙（轴对齐，含两端）。
@@ -116,11 +118,25 @@ b.roof({ rect:[[0,0],[20,14]], y:7, type:"irimoya", style:"japanese", overhang:4
   material:"deepslate_tile", gableBlock:"dark_oak_planks", fascia:"stripped_dark_oak_log", rafters:true });
 ```
 
-### `corbels({rect, y, block, depth=2, every=1})`
+### `corbels({rect, y, block, depth=2, every=1, style?, arm?})`
+`style:"bracket"` 时每朵托架最外层再向左右各伸一臂（一斗三升，T 形），配合 `every:3~5` 做出一朵一朵的斗栱；`arm` 可换成别的楼梯材质。
 斗栱 / 挑檐托架：沿矩形外周，从墙线向外逐层挑出倒置楼梯（第 d 层挑出 d 格、升高 d-1 格），承托屋檐。`every=1` 为连续的叠涩檐口，`every=3~4` 为一朵朵的托架。常放在墙顶下方 1–2 格，与屋顶的 overhang 配合使用。
 
 ### `foundation({rect, top, block})`
 每列从地面填到 top（基座、台基）。
+
+### `bridge({from:[x,z], to:[x,z], y, width=3, rise?, style?, material?, body?, thickness=2, railing?, post?, posts=4})`
+拱桥（太鼓桥）：from→to 轴对齐，两端桥面高 y（= 桥头地面 + 1 左右）。桥面按举折曲线升起：两端陡（楼梯踏步）、中央缓（台阶/整块），中央比两端高 `rise` 格（默认跨度 / 5）。拱身（`body`，默认桥面整块）沿曲线向下 `thickness` 格，桥下留出拱洞。两侧默认同族栅栏栏杆，给了 `post` 则每 `posts` 格一根望柱。返回 `{length, rise, topY}`。
+
+### `profile({cells, rise?, style?, zones?:{start, buffer?}, segs?})` 曲线工具
+举折分段曲线（屋顶内部就用它），可用于任何「由缓到陡」的剖面：台阶式的坡道、护坡、屋脊起翘、鸱尾……返回 `{segs, heights, total}`，`heights[i]` 是第 i 格的高度（半格精度，从 0 开始），相邻屋段只差一级。
+
+### `cliffProfile({height, width, foot=0.3, crest=0.25})`
+崖壁剖面函数：`d → 高度`，从坡脚（缓 → 陡）、崖面（近乎垂直）到坡顶（陡 → 缓的圆角）。直接用在 terrain 的 height 里：
+```js
+const cliff = b.cliffProfile({ height: 14, width: 12 });
+b.terrain({ rect, height: (x, z) => 20 + cliff(z - 30) + fbm(x, z, 20, 3) * 2 });
+```
 
 ## 地形与植被
 
@@ -134,8 +150,11 @@ b.roof({ rect:[[0,0],[20,14]], y:7, type:"irimoya", style:"japanese", overhang:4
 ### `tree({at:[x,z], kind?, height?, radius?})`
 在地形上种一棵树（只认 `terrain()` 生成的地面，屋顶、平台不算）。若树干或树冠会碰到建筑构件，就跳过并报 `tree_blocked`，返回 false。kind 可选 `oak` / `spruce` / `pine` / `birch` / `cherry` / `dark_oak` / `maple`（红叶）。高度和冠幅默认按位置随机浮动；树冠由多个错位的团块组成，外沿稀疏；樱花和枫树有倾斜主干和下垂枝。
 
-### `forest({rect, count, kinds?:{oak:2, cherry:1}, minDist=5, avoid?:[rect...], seed?})`
-在区域内自然散布树木：按最小间距随机撒点，避开 `avoid` 中的矩形和任何会碰到建筑的位置，树种按权重混合。返回种树的位置。比手写树坐标自然得多。
+### `forest({rect, count, kinds?:{oak:2, cherry:1}, minDist=5, avoid?:[rect...], seed?, mask?})`
+在区域内自然散布树木：按最小间距随机撒点，避开 `avoid` 中的矩形和任何会碰到建筑的位置，树种按权重混合。默认按平滑噪声**成簇**分布，林间自然留出空地。`mask:(x,z)=>0..1` 可自定疏密，比如只在陡坡上长树，或 `()=>1` 均匀撒点。返回种树的位置。比手写树坐标自然得多。
+
+### `groundCover({rect, density=0.18, kinds?, mask?, avoid?, seed?})`
+地被：在地形的草方块上撒草丛、蕨、高草、花和一格高的叶子灌木，默认成片分布。**近景细节非常重要**：大片纯草方块显得空和假，地形做完后通常都应调一次。`kinds` 如 `{short_grass:10, fern:3, tall_grass:2, bush:1, poppy:0.5}`，两格高的植物自动放上下两半。返回放置数量。
 
 ## 自动检查（voxel_build 返回）
 
