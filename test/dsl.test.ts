@@ -3,6 +3,7 @@ import { Dsl } from "../src/dsl/index.js";
 import { analyze } from "../src/analyze/checks.js";
 import { VoxelWorld } from "../src/core/world.js";
 import { parseState } from "../src/core/state.js";
+import { profile } from "../src/dsl/profile.js";
 
 const mk = () => new Dsl({ isKnown: () => true, suggest: () => [] });
 const at = (b: Dsl, x: number, y: number, z: number) => { const s = b.world.get(x, y, z); return s ? `${s.name}${JSON.stringify(s.props)}` : null; };
@@ -69,11 +70,46 @@ describe("屋顶", () => {
       }
     });
   }
+  for (const style of ["tang", "song", "japanese", "ming", "qing"] as const) {
+    it(`举折 ${style}：对称、无悬空、翼角 + 椽子不破坏对称`, () => {
+      const b = mk();
+      b.room({ rect: [[0, 0], [20, 14]], y: 1, height: 6, wall: "white_concrete" });
+      b.roof({ rect: [[0, 0], [20, 14]], y: 7, type: "irimoya", style, overhang: 4, material: "deepslate_tile", fascia: "stripped_spruce_log", rafters: true, cornerLift: 2 });
+      const a = analyze(b);
+      expect(a.floating.blocks).toBe(0);
+      expect(a.symmetry.x).toBe(1);
+      expect(a.symmetry.z).toBe(1);
+      expect(b.issues.filter(i => i.type !== "info")).toEqual([]);
+    });
+  }
   it("双坡：山墙封住墙顶与屋面之间", () => {
     const b = mk();
     b.room({ rect: [[0, 0], [8, 6]], y: 1, height: 3, wall: "stone" });
     b.roof({ rect: [[0, 0], [8, 6]], y: 4, type: "gable", ridge: "x", pitch: 1, material: "oak", gableBlock: "white_wool" });
     expect(b.world.get(0, 4, 3)?.name).toBe("white_wool");
+  });
+});
+
+describe("举折剖面", () => {
+  it("各风格、各跨度：单调不降、相邻只差一级、首格高度为 0", () => {
+    for (const style of ["tang", "song", "japanese", "ming", "qing", "auto"] as const)
+      for (const cells of [3, 6, 9, 12, 16, 24, 40]) for (const start of [1, 2, 4]) {
+        const p = profile({ cells, style, zones: { start } });
+        expect(p.segs.length).toBe(cells);
+        expect(p.violations).toEqual([]);
+        expect(p.heights[0]).toBe(0);
+        for (let i = 1; i < cells; i++) expect(p.heights[i]).toBeGreaterThanOrEqual(p.heights[i - 1]);
+      }
+  });
+  it("明清比唐宋更高耸；总高接近目标", () => {
+    const h = (style: any) => profile({ cells: 16, style, zones: { start: 4 } }).total;
+    expect(h("qing")).toBeGreaterThan(h("song"));
+    expect(h("ming")).toBeGreaterThan(h("tang"));
+    const p = profile({ cells: 16, style: "auto", zones: { start: 4 }, rise: 8 });
+    expect(Math.abs(p.total - 8)).toBeLessThanOrEqual(0.5);
+  });
+  it("自定义屋段跳级时报告骨折", () => {
+    expect(profile({ cells: 4, segs: [1, 2, 5, 5] }).violations).toEqual([2]);
   });
 });
 

@@ -54,6 +54,7 @@ export async function render(model: ModelData, job: Job, timeoutMs = 90_000): Pr
   const W = job.kind === "beauty" ? job.width ?? 1600 : 1400;
   const page = await b.newPage({ viewport: { width: W, height: 900 } });
   const errors: string[] = [];
+  let timer: NodeJS.Timeout | undefined;
   page.on("pageerror", e => errors.push(String(e)));
   try {
     await page.setContent("<!doctype html><html><body style='margin:0'></body></html>");
@@ -61,11 +62,12 @@ export async function render(model: ModelData, job: Job, timeoutMs = 90_000): Pr
     const payload = payloadFor(model);
     const dataUrl = await Promise.race([
       page.evaluate(([p, j]) => (window as any).VC.run(p, j), [payload, job] as const),
-      new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`渲染超时 ${timeoutMs / 1000}s`)), timeoutMs)),
+      new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error(`渲染超时 ${timeoutMs / 1000}s`)), timeoutMs); }),
     ]);
     if (errors.length) throw new Error(errors.join("\n"));
     return Buffer.from((dataUrl as string).split(",")[1], "base64");
   } finally {
+    clearTimeout(timer); // 否则未触发的超时定时器会让 CLI 进程多挂 90 秒
     await page.close().catch(() => {});
   }
 }
