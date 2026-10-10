@@ -1,0 +1,191 @@
+{
+ "origin": [
+  -712,
+  91,
+  962
+ ],
+ "size": [
+  93,
+  113,
+  79
+ ],
+ "total": 43170,
+ "items": [
+  {
+   "id": "minecraft:stone_bricks",
+   "count": 19141
+  },
+  {
+   "id": "minecraft:deepslate_tiles",
+   "count": 7009
+  },
+  {
+   "id": "minecraft:deepslate_tile_stairs",
+   "count": 2515
+  },
+  {
+   "id": "minecraft:mossy_stone_bricks",
+   "count": 1790
+  },
+  {
+   "id": "minecraft:grass_block",
+   "count": 1655
+  },
+  {
+   "id": "minecraft:polished_andesite",
+   "count": 1580
+  },
+  {
+   "id": "minecraft:stone",
+   "count": 1395
+  },
+  {
+   "id": "minecraft:cracked_stone_bricks",
+   "count": 1333
+  },
+  {
+   "id": "minecraft:polished_deepslate",
+   "count": 1132
+  },
+  {
+   "id": "minecraft:dark_oak_stairs",
+   "count": 780
+  },
+  {
+   "id": "minecraft:deepslate_bricks",
+   "count": 636
+  },
+  {
+   "id": "minecraft:blue_stained_glass_pane",
+   "count": 522
+  },
+  {
+   "id": "minecraft:stone_brick_stairs",
+   "count": 452
+  },
+  {
+   "id": "minecraft:deepslate_tile_slab",
+   "count": 448
+  },
+  {
+   "id": "minecraft:deepslate_brick_stairs",
+   "count": 429
+  },
+  {
+   "id": "minecraft:dark_oak_planks",
+   "count": 328
+  },
+  {
+   "id": "minecraft:dirt",
+   "count": 320
+  },
+  {
+   "id": "minecraft:stone_brick_slab",
+   "count": 253
+  },
+  {
+   "id": "minecraft:light_blue_stained_glass_pane",
+   "count": 237
+  },
+  {
+   "id": "minecraft:stone_brick_wall",
+   "count": 227
+  },
+  {
+   "id": "minecraft:purple_stained_glass_pane",
+   "count": 186
+  },
+  {
+   "id": "minecraft:red_stained_glass_pane",
+   "count": 133
+  },
+  {
+   "id": "minecraft:short_grass",
+   "count": 122
+  },
+  {
+   "id": "minecraft:glass_pane",
+   "count": 121
+  },
+  {
+   "id": "minecraft:polished_andesite_stairs",
+   "count": 103
+  },
+  {
+   "id": "minecraft:tall_grass",
+   "count": 66
+  },
+  {
+   "id": "minecraft:red_carpet",
+   "count": 61
+  },
+  {
+   "id": "minecraft:water",
+   "count": 61
+  },
+  {
+   "id": "minecraft:fern",
+   "count": 36
+  },
+  {
+   "id": "minecraft:deepslate_brick_slab",
+   "count": 26
+  },
+  {
+   "id": "minecraft:chiseled_stone_bricks",
+   "count": 16
+  },
+  {
+   "id": "minecraft:dark_oak_log",
+   "count": 10
+  },
+  {
+   "id": "minecraft:andesite",
+   "count": 8
+  },
+  {
+   "id": "minecraft:azure_bluet",
+   "count": 6
+  },
+  {
+   "id": "minecraft:dandelion",
+   "count": 6
+  },
+  {
+   "id": "minecraft:oak_leaves",
+   "count": 6
+  },
+  {
+   "id": "minecraft:poppy",
+   "count": 4
+  },
+  {
+   "id": "minecraft:flowering_azalea",
+   "count": 4
+  },
+  {
+   "id": "minecraft:dark_oak_door",
+   "count": 3
+  },
+  {
+   "id": "minecraft:oxeye_daisy",
+   "count": 3
+  },
+  {
+   "id": "minecraft:bell",
+   "count": 2
+  },
+  {
+   "id": "minecraft:polished_deepslate_wall",
+   "count": 2
+  },
+  {
+   "id": "minecraft:candle",
+   "count": 2
+  },
+  {
+   "id": "minecraft:lightning_rod",
+   "count": 1
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "id": "chapel-20261009-211553",
+ "name": "chapel",
+ "prompt": "在给定的场地上（voxel_start 时传 site: \"mountain-1\"，这是从 Minecraft 1.21.1 世界里扫描下来的一块 128×128 山地），建一座小型哥特式修道院礼拜堂，以及与它相连的回廊中庭。\n\n要求：\n- 礼拜堂：长方形中殿（约 16 m × 32 m），陡峭的双坡屋顶，深色石板屋面。侧墙是一排尖拱窗，窗间有扶壁；正立面（西面）有尖拱大门，上方一扇圆形玫瑰窗；正立面一侧或交叉处立一座钟楼（方形或八角形，带尖顶）。\n- 回廊中庭：贴着礼拜堂一侧的方形中庭，四面是连拱回廊（arcade），中央一座石砌喷泉（喷泉里要有水，且不能漏水）。中庭地面铺石或草地，可以有少量花木。\n- 室内：中殿内有两排长椅、中央通道和尽端的祭坛。\n- 地形：根据场地自行选择位置。建筑要与原地形自然衔接（台基、台阶、挡土墙按需要），只做必要的挖填，不要留下被切成半截的树。\n- 材质：以灰色石材为主（石砖、深板岩等），屋面深色，窗用玻璃或彩色玻璃。\n- 比例：1 格 ≈ 0.5 m，力求忠实于真实建筑的比例和结构逻辑。\n\n完成后在 voxel_finish 的 summary 中说明设计取舍、结果与已知不足。",
+ "created": 1791580553081,
+ "maxIterations": 2,
+ "iteration": 2,
+ "failures": 0,
+ "rendersThisIter": 0,
+ "stagnantStreak": 0,
+ "finished": true,
+ "history": [
+  {
+   "iter": 1,
+   "blocks": 181223,
+   "issues": 0,
+   "changed": 181223,
+   "ratio": 1
+  },
+  {
+   "iter": 2,
+   "blocks": 184567,
+   "issues": 1,
+   "changed": 18410,
+   "ratio": 0.1
+  }
+ ],
+ "site": "/home/dev/projects/voxelcraft/bench/sites/mountain-1.scan.json.gz",
+ "lastModel": "/home/dev/projects/voxelcraft/bench/runs/20261009-211511-t5-gothic-chapel-p3b/chapel-20261009-211553/iter-2/model.json",
+ "critiqued": 1
+}

@@ -1,0 +1,51 @@
+{
+ "task": "t5-gothic-chapel",
+ "title": "T5 哥特礼拜堂与回廊中庭 @ mountain-1（西式泛化）",
+ "tag": "p3",
+ "dir": "bench/runs/20261009-173654-t5-gothic-chapel-p3",
+ "judge": null,
+ "auto": {
+  "blocks": 231275,
+  "building": [
+   87,
+   159,
+   75
+  ],
+  "floating": 265,
+  "pillars": 0,
+  "ungrounded": 0,
+  "issues": 1,
+  "symmetry_x": 0.23,
+  "fluids": {
+   "built": 61,
+   "leaks": 0,
+   "breaches": 0
+  }
+ },
+ "site": {
+  "cut": 11478,
+  "fill": 0,
+  "maxCut": 19,
+  "maxFill": 0,
+  "changedColumns": 2078,
+  "changedPct": 12.7,
+  "footprint": 4674,
+  "earthworkPerFootprint": 2.5,
+  "trees": {
+   "original": 104,
+   "removedWhole": 19,
+   "partial": 0,
+   "partialSamples": []
+  }
+ },
+ "tools": {
+  "voxel_start": 1,
+  "voxel_build": 1
+ },
+ "session": {
+  "turns": 25,
+  "cost_usd": 2.7780845999999997,
+  "minutes": 13,
+  "stop": "success"
+ }
+}

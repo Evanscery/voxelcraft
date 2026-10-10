@@ -1,0 +1,123 @@
+{
+ "origin": [
+  -679,
+  88,
+  976
+ ],
+ "size": [
+  88,
+  60,
+  80
+ ],
+ "total": 22294,
+ "items": [
+  {
+   "id": "minecraft:stripped_spruce_log",
+   "count": 5932
+  },
+  {
+   "id": "minecraft:blackstone",
+   "count": 5026
+  },
+  {
+   "id": "minecraft:spruce_planks",
+   "count": 2978
+  },
+  {
+   "id": "minecraft:blackstone_stairs",
+   "count": 1868
+  },
+  {
+   "id": "minecraft:blackstone_slab",
+   "count": 1377
+  },
+  {
+   "id": "minecraft:stripped_dark_oak_log",
+   "count": 889
+  },
+  {
+   "id": "minecraft:spruce_slab",
+   "count": 789
+  },
+  {
+   "id": "minecraft:red_terracotta",
+   "count": 664
+  },
+  {
+   "id": "minecraft:white_concrete",
+   "count": 585
+  },
+  {
+   "id": "minecraft:stone",
+   "count": 431
+  },
+  {
+   "id": "minecraft:short_grass",
+   "count": 287
+  },
+  {
+   "id": "minecraft:spruce_fence",
+   "count": 223
+  },
+  {
+   "id": "minecraft:polished_andesite",
+   "count": 192
+  },
+  {
+   "id": "minecraft:oak_leaves",
+   "count": 159
+  },
+  {
+   "id": "minecraft:stone_bricks",
+   "count": 153
+  },
+  {
+   "id": "minecraft:oak_trapdoor",
+   "count": 108
+  },
+  {
+   "id": "minecraft:mossy_stone_bricks",
+   "count": 107
+  },
+  {
+   "id": "minecraft:dark_oak_planks",
+   "count": 102
+  },
+  {
+   "id": "minecraft:fern",
+   "count": 96
+  },
+  {
+   "id": "minecraft:nether_wart_block",
+   "count": 87
+  },
+  {
+   "id": "minecraft:tall_grass",
+   "count": 66
+  },
+  {
+   "id": "minecraft:spruce_stairs",
+   "count": 62
+  },
+  {
+   "id": "minecraft:cobblestone",
+   "count": 57
+  },
+  {
+   "id": "minecraft:mossy_cobblestone",
+   "count": 32
+  },
+  {
+   "id": "minecraft:oak_log",
+   "count": 21
+  },
+  {
+   "id": "minecraft:lantern",
+   "count": 2
+  },
+  {
+   "id": "minecraft:spruce_door",
+   "count": 1
+  }
+ ]
+}

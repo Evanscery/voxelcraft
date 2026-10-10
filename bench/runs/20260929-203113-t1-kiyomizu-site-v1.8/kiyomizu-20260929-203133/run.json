@@ -1,0 +1,31 @@
+{
+ "id": "kiyomizu-20260929-203133",
+ "name": "kiyomizu",
+ "prompt": "在给定的真实山地场地上（mountain-1，128×128 Minecraft 1.21.1 山地），复刻京都清水寺的本堂与「清水の舞台」，让建筑融入这片地形。选址：本堂坐在坡顶或坡上较平缓处，舞台朝下坡、视野开阔方向伸出，下方陡坡；以懸造柱沿坡落地跨越坡面，不削平山；挖填适度；保留树木，不留半截树。本堂：面阔明显大于进深的木构殿堂，巨大入母屋造桧皮葺屋顶（深褐近黑、凹曲线、出檐深远、翼角微翘），屋顶体量主导。舞台：从本堂正面向下坡伸出的宽大木造平台，木栏杆、木板地。懸造：十余根高大木柱规整柱网沿坡落地、长度各异，多层水平贯纵横拉结。色彩：原木色+朱漆点缀，白墙。比例：1格≈0.5m；舞台前沿距坡面约26格（不足取最大值）；忠实于真实比例与结构逻辑。完成后 summary 说明选址理由、结果与已知不足。",
+ "created": 1790713893469,
+ "maxIterations": 2,
+ "iteration": 2,
+ "failures": 0,
+ "rendersThisIter": 0,
+ "stagnantStreak": 0,
+ "finished": true,
+ "history": [
+  {
+   "iter": 1,
+   "blocks": 165704,
+   "issues": 0,
+   "changed": 165704,
+   "ratio": 1
+  },
+  {
+   "iter": 2,
+   "blocks": 164445,
+   "issues": 0,
+   "changed": 19177,
+   "ratio": 0.117
+  }
+ ],
+ "site": "/home/dev/projects/voxelcraft/bench/sites/mountain-1.site.json.gz",
+ "lastModel": "/home/dev/projects/voxelcraft/bench/runs/20260929-203113-t1-kiyomizu-site-v1.8/kiyomizu-20260929-203133/iter-2/model.json",
+ "critiqued": 1
+}

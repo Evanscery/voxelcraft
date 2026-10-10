@@ -1,0 +1,81 @@
+{
+ "task": "t1-kiyomizu-site",
+ "title": "T1 清水寺 @ mountain-1（地形融合）",
+ "tag": "v3.3",
+ "dir": "bench/runs/20260930-063824-t1-kiyomizu-site-v3.3",
+ "judge": {
+  "roof": 7,
+  "kakezukuri": 7,
+  "proportion": 7,
+  "integration": 7,
+  "detail": 7,
+  "total": 36,
+  "strengths": [
+   "The main roof reads as a real irimoya: hipped slopes below, a small gable triangle with a wood frame near the top of each end. It is near-black, the eaves reach well out, and the corner tips lift slightly. It clearly dominates the overall mass, and its surface is clean with no holes.",
+   "The stage and the front of the main hall stand on a regular grid of posts. Stone footings sit on the original slope, so the posts end at different lengths. Three or four layers of horizontal tie beams (nuki) run through them. In final-nw the lattice under the stage is clear and orderly.",
+   "The overall silhouette is recognizable: a wide main hall with a heavy roof, low wing pavilions on both sides, and a wooden stage reaching downhill. In the side view the stage deck is about 26–28 blocks above the ground at its front edge, which meets the height requirement.",
+   "Earthwork is very light (cut 463, fill 0, trees.partial 0). The original trees and cherry trees around the building are mostly kept, and the pink blossoms, green grass and dark roof go well together.",
+   "Colour is well controlled: natural wood, red lacquer bands and rails, and white walls. The hall front has lattice panels and white wall panels, and the wing pavilions add layers."
+  ],
+  "weaknesses": [
+   "The ground under the stage is a gentle grass slope, not a steep cliff. From the front 45° views (final.jpg / final-nw.jpg) the posts look like they stand on a gently inclined lawn. The difference in post length is small, the stage does not look dramatic, and the 'hanging over a gorge' feel of Kiyomizu is missing.",
+   "The stage is too narrow and boxy: only about half the width of the hall, a plain rectangle with few posts across its front (about 6). The real stage is wide and has a dense forest of posts. The plan view shows a small rectangle sticking out, and the proportions are off.",
+   "The nuki under the stage and at the front of the hall are uneven. In final.jpg some bays have short segments at staggered heights and some layers are missing, so the lattice does not run continuously in both directions. Under the front of the hall, on the left, the posts are sparse and the ties are weak.",
+   "Siting: the hall sits at the very edge and corner of the site, and its back roof nearly reaches the site boundary. There is no hillside behind it to lean on, so 'backed by the mountain' is weak. The building is also large for the 128-block site, which squeezes the view space around it.",
+   "The stage deck is one flat colour with no visible plank direction or seams, and final-nw shows a dark patch on it. The railing is simple, with only a single rail and red posts.",
+   "The wing pavilion roofs press right under the main hall's eaves, so the joints between roofs look crowded. The main ridge is a long flat line with no ridge ornaments or gentle curve, and the stepped rows of roof courses are fairly obvious.",
+   "Under-eave details such as bracket sets and rafter ends are faint, so the zone between the roof and the walls looks thin up close."
+  ],
+  "one_line": "The roof and the colours are competent, and the post grid with its tie beams is recognizable. But the stage is narrow and stands on a gentle lawn, so the drama of the hanging stage is missing: a solid-hobbyist-to-skilled result.",
+  "n": 3,
+  "each": [
+   36,
+   36,
+   36
+  ]
+ },
+ "auto": {
+  "blocks": 169973,
+  "building": [
+   66,
+   57,
+   59
+  ],
+  "floating": 0,
+  "pillars": 61,
+  "ungrounded": 0,
+  "issues": 0,
+  "symmetry_x": 0.85
+ },
+ "site": {
+  "cut": 463,
+  "fill": 0,
+  "maxCut": 4,
+  "maxFill": 0,
+  "changedColumns": 327,
+  "changedPct": 2,
+  "footprint": 3390,
+  "earthworkPerFootprint": 0.1,
+  "trees": {
+   "original": 104,
+   "removedWhole": 20,
+   "partial": 0,
+   "partialSamples": []
+  }
+ },
+ "tools": {
+  "voxel_start": 1,
+  "voxel_build": 2,
+  "voxel_finish": 1
+ },
+ "session": {
+  "turns": 11,
+  "cost_usd": 0.6441686,
+  "minutes": 3.6,
+  "stop": "success"
+ },
+ "iterations": 2,
+ "failures": 0,
+ "self_score": 6.5,
+ "builder_summary": "选址：scanSite 定量选中场地中部南高北低的坡顶（第一候选，score 61）。本堂 52×24 格坐在 y=123 的坡顶，背面与原地面齐平；舞台 34×28 朝北（下坡、面向北侧水面，视野开阔）伸出，前沿净空约 26 格（13 m），其余候选净空只有 15–24 格。结果：宽浅的本堂按 4 格开间组织立面，有朱漆长押、斗栱、白壁和蔀戸；背面有板门和格子窗。屋顶是桧皮葺近黑的入母屋，出檐深、翼角起翘，屋脊 y=148，体量占主导。两端有楽舎翼廊。舞台为板条木地板，边缘有望柱栏杆和朱漆点缀，前角各放一盏灯笼。懸造：舞台下 30 根柱，柱长 11–30 格，3 层贯；本堂与翼廊下另有 31 根。全场 61 根柱都落地，柱长共 25 种。土方：只挖 463 格，没有填方，最大挖深 4；整棵清除 20 棵树，没有半截树；两侧下坡加了樱花丛和地被。已知不足：舞台下的坡面有部分较缓，从远处看台下落差不够戏剧性；屋面凹曲线和翼角起翘仍偏弱，入母屋山面偏小；东翼廊下的长柱与本堂柱网在侧视图里略显拥挤；z 向不对称，这是懸造地形本身造成的。"
+}

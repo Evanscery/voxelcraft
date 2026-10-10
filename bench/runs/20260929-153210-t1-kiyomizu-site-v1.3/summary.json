@@ -1,0 +1,80 @@
+{
+ "task": "t1-kiyomizu-site",
+ "title": "T1 清水寺 @ mountain-1（地形融合）",
+ "tag": "v1.3",
+ "dir": "bench/runs/20260929-153210-t1-kiyomizu-site-v1.3",
+ "judge": {
+  "roof": 7,
+  "kakezukuri": 7,
+  "proportion": 7,
+  "integration": 7,
+  "detail": 6,
+  "total": 34,
+  "strengths": [
+   "The roof reads as an irimoya: hipped lower slopes with small gable triangles at both ends (visible in final.jpg on the left and final-nw.jpg on the right). It is dark brown to near-black, the side view shows a slight concave curve, and the corners turn up.",
+   "The kakezukuri structure is recognizable. The stage sits on a regular pillar grid with several levels of horizontal nuki tying it in both directions, and the nuki ends project past the pillars, which gives a clear lattice. The pillar feet have stone footings at different heights along the slope, so the pillars are visibly different lengths.",
+   "The site choice works. The hall sits at the top of the site, and the stage points north toward the downhill side with open views. The side view shows the stage about 20–25 blocks above the slope, close to the required 26-block drama.",
+   "Earthwork is very light: cut 411, fill 0, 1.6% of columns changed, and trees.partial = 0. The cherry trees and conifers around the building are kept, and the pink blossom, wood and dark roof work together as a palette.",
+   "The stage floor is wood plank, with wooden railings and vermilion posts around the edge, plus a vermilion horizontal band that marks the platform level."
+  ],
+  "weaknesses": [
+   "The substructure is too dense and blocky. From the front (final-nw.jpg) the pillars and nuki are so tightly packed that the stage reads as a solid wooden box, not an airy lattice. Visually the stage's underside outweighs the hall and roof, which goes against the requirement that the roof dominate.",
+   "The roof has ridge and corner problems. The two ridge ends have tall vertical horn-like blocks that read as Chinese chiwen, not Japanese onigawara. The corner upturns are sharp hooks instead of a gentle rise. The surface has regular horizontal stepped stripes, and the gable triangle is small and hard to see.",
+   "The hall body is too short and its facade too plain. The front facing the stage is flat wood wall with a few small white windows. There are no shitomi lattice panels, no visible eave brackets, and very little vermilion on the columns, so the space under the eaves looks empty.",
+   "The stage floor is split into two clearly different color bands (light and dark). It looks like two separate platforms joined together, not one continuous floor.",
+   "The front view in the sheet shows a white gap under the hall around y≈121, x 72–96, which suggests a void or detachment between the hall base and the terrain. The hall's back also sits on a fairly deep cut (maxCut 12), so the junction with the terrain is not clean there.",
+   "Placement at site scale leans toward one edge. In the site overview the building sits against the top edge of the site, with little mountain behind it, so the sense of the hall backing into the mountain is weak. The top view also shows a stray dark line across the roof (around z≈99 and x≈64)."
+  ],
+  "one_line": "Site choice and earthwork are restrained, and the irimoya roof and nuki lattice are recognizable, but the substructure is too solid, the roof details lean Chinese, and the hall facade is plain, so it is still between recognizable and skilled.",
+  "n": 3,
+  "each": [
+   32,
+   34,
+   34
+  ]
+ },
+ "auto": {
+  "blocks": 164446,
+  "building": [
+   50,
+   53,
+   56
+  ],
+  "floating": 0,
+  "pillars": 51,
+  "ungrounded": 4,
+  "issues": 0,
+  "symmetry_x": 0.68
+ },
+ "site": {
+  "cut": 411,
+  "fill": 0,
+  "maxCut": 12,
+  "maxFill": 0,
+  "changedColumns": 256,
+  "changedPct": 1.6,
+  "footprint": 2499,
+  "earthworkPerFootprint": 0.2,
+  "trees": {
+   "original": 104,
+   "removedWhole": 16,
+   "partial": 0,
+   "partialSamples": []
+  }
+ },
+ "tools": {
+  "voxel_start": 1,
+  "voxel_build": 2,
+  "voxel_finish": 1
+ },
+ "session": {
+  "turns": 12,
+  "cost_usd": 0.7166769999999998,
+  "minutes": 4,
+  "stop": "success"
+ },
+ "iterations": 2,
+ "failures": 0,
+ "self_score": 6.5,
+ "builder_summary": "选址：scanSite 首选候选，位于场地中南部高台北缘（本堂 x62–101, z90–115，室内地面 y123）。坡面向北朝湖面急降，舞台朝下坡北伸、视野开阔，前沿净空约 25 格（≈12.5 m），接近 26 格目标；本堂后部压在原地面上，前半架空，其余候选只有 14 格净空。结果：本堂面阔 40 格×进深 26 格（20×13 m），白壁开间立面，朱漆长押与望柱点缀，出挑斗栱，上覆桧皮葺入母屋（深出檐 5 格、翼角起翘 3、椽子与封檐），屋脊 y144，屋顶占立面一半以上；舞台 36×24 格，木板条纹地板，三面栏杆加望柱与灯笼；舞台由 35 根柱、6 层贯的规整柱网支撑（柱距 6，柱长 11–30 格），本堂前部另有 16 根懸造柱（podiumMax 2，更多列由柱子落地）；土方极少（仅挖 411 块，填 0，每占地 0.2），清除 16 棵整树，无半截树。已知不足：①本堂下的懸造与舞台柱网有 4 段柱（x70/98, z78–79 附近）诊断为未落地；②屋面仍偏阶梯状，凹曲线与起翘不够柔和，屋脊两端鬼瓦偏高；③本堂南（背面）侧石台基仍有一段较直的石墙；④第二轮来不及修正以上问题，朱漆点缀也偏少（舞台为原木色，符合实物，但整体色彩偏沉）。"
+}

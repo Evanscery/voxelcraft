@@ -1,0 +1,80 @@
+{
+ "task": "t1-kiyomizu-site",
+ "title": "T1 清水寺 @ mountain-1（地形融合）",
+ "tag": "v2.7",
+ "dir": "bench/runs/20260930-014717-t1-kiyomizu-site-v2.7",
+ "judge": {
+  "roof": 7,
+  "kakezukuri": 7,
+  "proportion": 6,
+  "integration": 7,
+  "detail": 6,
+  "total": 33,
+  "strengths": [
+   "The roof reads clearly as irimoya: four slopes below with a wooden gable triangle at each end. It is near-black, the eaves overhang well, and it clearly dominates the mass (top view shows it covering the whole hall footprint).",
+   "The columns under the stage form a regular grid of about 5×4. They stand on stone footings along the original slope and differ in length. There are 3–4 levels of horizontal nuki tying them both ways, so the lattice of the kakezukuri is legible.",
+   "Earthwork is very restrained: cut 307, fill 0, maxCut 4, trees.partial = 0. There is almost no filling, the columns land directly on the slope, and the surrounding vegetation and cherry trees are almost all kept.",
+   "The palette works: dark roof, natural wood, vermilion accents, white walls. Together with the site's grass and cherry blossoms it looks harmonious.",
+   "The stage deck has plank flooring, the railing has vermilion posts and a top rail, and a vermilion band marks the deck edge, so the platform is clearly defined."
+  ],
+  "weaknesses": [
+   "The stage is not dramatic enough. In the side view the front edge is only about 18–20 blocks above the ground (about 9–10 m), well short of 26. The ground under the stage is a gentle grassy slope, not a steep one, so there is no sense of 'jumping off the stage'. It looks more like a raised platform on a hilltop meadow.",
+   "Stage and hall proportions are off. The stage is narrower than the hall (about 42 vs 60 blocks), sits noticeably east of centre, and is close to square in plan. The real stage is wide and shallow and spans the front of the hall, with wing corridors (翼廊) on both sides; those are missing.",
+   "The roof curve is weak. The stair-block courses form obvious horizontal steps and stripes, so the surface looks like a stepped straight slope rather than a smooth concave curve. The corner lift is barely visible.",
+   "The hall body is short compared with the roof. The front view shows a thin wall band (about 8 blocks) squashed between the large roof and the platform, and the grey rectangular window openings repeat monotonously. The eaves lack visible layers of brackets and rafters.",
+   "The nuki look like short stubs in places (lower left of final.jpg). The horizontal beams under the hall front are fewer than under the stage, so the lattice is not consistent across the whole kakezukuri area.",
+   "Site choice is only moderate. The building sits at one corner of the site with its back to the crop edge, not truly against the mountain. The steeper cliffs and water on the site were not used as the drop below the stage, so the view and height advantages were not realized."
+  ],
+  "one_line": "Clearly recognizable as Kiyomizu, with a proper hip-and-gable roof, a clean kakezukuri column grid and very light-handed terrain work, but the stage drop, the stage-to-hall proportions and the roof curve all fall short, so it lands in the upper-amateur tier.",
+  "n": 3,
+  "each": [
+   33,
+   33,
+   33
+  ]
+ },
+ "auto": {
+  "blocks": 163709,
+  "building": [
+   54,
+   55,
+   60
+  ],
+  "floating": 0,
+  "pillars": 38,
+  "ungrounded": 0,
+  "issues": 0,
+  "symmetry_x": 0.87
+ },
+ "site": {
+  "cut": 307,
+  "fill": 0,
+  "maxCut": 4,
+  "maxFill": 0,
+  "changedColumns": 233,
+  "changedPct": 1.4,
+  "footprint": 2858,
+  "earthworkPerFootprint": 0.1,
+  "trees": {
+   "original": 104,
+   "removedWhole": 19,
+   "partial": 0,
+   "partialSamples": []
+  }
+ },
+ "tools": {
+  "voxel_start": 1,
+  "voxel_build": 2,
+  "voxel_finish": 1
+ },
+ "session": {
+  "turns": 12,
+  "cost_usd": 0.618263,
+  "minutes": 3.1,
+  "stop": "success"
+ },
+ "iterations": 2,
+ "failures": 0,
+ "self_score": 6.5,
+ "builder_summary": "选址：用 scanSite 取第一候选。本堂 40×28 格坐在场地中南部高处 y≈123 的坡上，后部压在原地面，南侧石台基收分；舞台 34×24 格朝北、朝下坡水面方向伸出，前沿净空 26 格，达到 13 m 的目标。舞台下是整面坡，不是窄沟，也不占水面。结果：本堂面阔 40 × 进深 28，墙高 12，上覆桧皮葺（近黑）入母屋，出檐深，有翼角、椽子、斗栱、狐格子山墙；正面中间是板门，两侧蔀戸，外侧开间白壁与连子窗交替，长押和望柱为朱漆。舞台地面为木纹长板，边缘有 balustrade 栏杆，前角挂灯笼。舞台下 24 根 2×2 柱，本堂前部另有 14 根懸造柱，两套柱网对齐，柱长 5–30 格各不相同，都有础石；舞台柱间 4 层贯。挖方 307 块，最大挖深 4，填方 0；清掉 19 棵整树，没有半截树。已知不足：屋顶上半坡偏陡，正视读起来有些方；本堂下的柱网较疏，只有 2 层贯，和舞台格构不如实物连续；舞台前方 view≈0，远景开阔度一般；进深偏大（含回廊和出檐后接近面阔），面阔大于进深的对比不够强烈；朱漆点缀偏少。"
+}

@@ -1,0 +1,76 @@
+// Kiyomizu-dera Hondo + Butai on mountain-1 (north-facing ridge nose, lake below)
+const b = build();
+const FL = 97;                         // hall + stage floor y
+const HALL = [[52, 31], [99, 60]];     // hall incl. veranda (48 x 30 = 24 m x 15 m)
+const WALL = [[55, 34], [96, 57]];     // inner wall line
+const STAGE = [[62, 15], [89, 30]];    // butai (28 x 16 = 14 m x 8 m)
+const WINGW = [[52, 22], [61, 30]];    // west wing (yokuro)
+const WINGE = [[90, 22], [99, 30]];    // east wing
+const WOOD = "stripped_spruce_log";
+const NUKI = "stripped_dark_oak_log";
+const RED = "red_terracotta";
+const uniq = a => [...new Set(a)].sort((p, q) => p - q);
+
+// ---------- site prep ----------
+b.clearVegetation({ rect: [[48, 12], [104, 64]], margin: 2 });
+b.excavate({ rect: HALL, y: FL - 1, blend: 5 });
+
+// ---------- hall substructure ----------
+b.part("hall", () => {
+  const xs = uniq([...range(52, 96, 4), 99]);
+  const zs = uniq([...range(31, 59, 4), 60]);
+  const hp = b.pillarGrid({ xs, zs, top: FL - 1, block: WOOD, seat: "auto", floorY: FL, seatBlock: "stone_bricks", base: "polished_andesite" });
+  b.tieBeams({ pillars: hp, levels: [FL - 4, FL - 8], block: NUKI, extend: 0 });
+  b.floor({ rect: HALL, y: FL, block: "spruce_planks", pattern: "border", alt: "stripped_spruce_wood" });
+
+  // veranda posts (outer column ring)
+  for (const x of xs) for (const z of [31, 60]) b.pillar({ at: [x, z], bottom: FL + 1, top: FL + 13, block: WOOD });
+  for (const z of zs) for (const x of [52, 99]) b.pillar({ at: [x, z], bottom: FL + 1, top: FL + 13, block: WOOD });
+  // head tie (kashiranuki) in vermilion + veranda railing
+  for (const [a, c] of [[[52, 31], [99, 31]], [[52, 60], [99, 60]], [[52, 31], [52, 60]], [[99, 31], [99, 60]]])
+    b.beam([a[0], FL + 12, a[1]], [c[0], FL + 12, c[1]], RED, { onlyEmpty: true });
+  b.railing({ path: [[62, 31], [52, 31], [52, 60], [99, 60], [99, 31], [89, 31]], y: FL + 1, block: "spruce_fence", cap: "spruce_slab" });
+
+  // walls: lower shitomi lattice band (dark wood), upper white plaster
+  b.room({ rect: WALL, y: FL + 1, height: 12, wall: "white_concrete",
+    frame: { block: WOOD, every: 4 }, doors: [{ side: "north", at: 75, width: 6, block: "air" }] });
+  for (let y = FL + 1; y <= FL + 6; y++) for (let x = 55; x <= 96; x++) for (let z = 34; z <= 57; z++) {
+    const edge = x === 55 || x === 96 || z === 34 || z === 57;
+    if (!edge || b.get([x, y, z]) !== "white_concrete") continue;
+    b.set([x, y, z], y === FL + 6 ? RED : "dark_oak_planks");
+  }
+  // brackets under eave
+  b.corbels({ rect: HALL, y: FL + 13, block: "spruce_stairs", depth: 2, every: 4, style: "bracket" });
+  b.roof({ rect: HALL, y: FL + 15, type: "irimoya", style: "japanese", pitch: 0.7, overhang: 5, cornerLift: 2,
+    material: "hiwada", gableBlock: "dark_oak_planks", fascia: "stripped_dark_oak_log", rafters: true, ridge: "x" });
+});
+
+// ---------- butai (stage) on kakezukuri ----------
+b.part("stage", () => {
+  const xs = [62, 67, 72, 77, 82, 87];
+  const zs = [15, 19, 23, 27];
+  const sp = b.pillarGrid({ xs, zs, top: FL - 1, block: WOOD, size: 2, base: "polished_andesite" });
+  b.tieBeams({ pillars: sp, levels: range(FL - 4, 60, -5).reverse(), block: NUKI, extend: 1 });
+  b.floor({ rect: STAGE, y: FL, block: "spruce_planks", pattern: "stripes-z", alt: "stripped_spruce_wood", every: 1 });
+  // edge beam under deck
+  b.beam([62, FL - 1, 15], [89, FL - 1, 15], NUKI, { onlyEmpty: true });
+  b.beam([62, FL - 1, 15], [62, FL - 1, 30], NUKI, { onlyEmpty: true });
+  b.beam([89, FL - 1, 15], [89, FL - 1, 30], NUKI, { onlyEmpty: true });
+  b.railing({ path: [[62, 22], [62, 15], [89, 15], [89, 22]], y: FL + 1, style: "balustrade", block: "spruce_fence", cap: "spruce_slab", every: 5 });
+});
+
+// ---------- wings (yokuro) flanking the stage ----------
+for (const [name, R] of [["wingW", WINGW], ["wingE", WINGE]]) b.part(name, () => {
+  const [[x1, z1], [x2, z2]] = R;
+  const wp = b.pillarGrid({ xs: [x1, x1 + 4, x2 - 1 > x1 + 4 ? x2 : x2], zs: [z1, z1 + 4, z2], top: FL - 1, block: WOOD, base: "polished_andesite", seat: "auto", floorY: FL });
+  b.tieBeams({ pillars: wp, levels: range(FL - 4, 60, -5).reverse(), block: NUKI, extend: 1 });
+  b.floor({ rect: R, y: FL, block: "spruce_planks" });
+  for (const x of [x1, x2]) for (const z of [z1, z2]) b.pillar({ at: [x, z], bottom: FL + 1, top: FL + 9, block: RED });
+  b.room({ rect: [[x1 + 1, z1 + 1], [x2 - 1, z2 - 1]], y: FL + 1, height: 8, wall: "white_concrete", frame: { block: WOOD, every: 4 } });
+  b.beam([x1, FL + 9, z1], [x2, FL + 9, z1], RED, { onlyEmpty: true });
+  b.roof({ rect: R, y: FL + 10, type: "irimoya", style: "japanese", overhang: 3, cornerLift: 1, ridge: "z",
+    material: "hiwada", gableBlock: "dark_oak_planks", fascia: "stripped_dark_oak_log", rafters: true });
+});
+
+// ---------- environment ----------
+b.groundCover({ rect: [[40, 10], [115, 75]], density: 0.15, avoid: [[[50, 13], [101, 62]]] });

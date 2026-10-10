@@ -1,0 +1,81 @@
+{
+ "task": "t1-kiyomizu-site",
+ "title": "T1 清水寺 @ mountain-1（地形融合）",
+ "tag": "v0.7",
+ "dir": "bench/runs/20260929-054959-t1-kiyomizu-site-v0.7",
+ "judge": {
+  "roof": 7,
+  "kakezukuri": 7,
+  "proportion": 6,
+  "integration": 6,
+  "detail": 6,
+  "total": 32,
+  "strengths": [
+   "The roof clearly reads as irimoya (hip-and-gable): hipped lower slopes, a triangular gable at the top in the side view, a near-black colour and deep eaves. With the two flanking wing roofs it clearly dominates the massing.",
+   "The kakezukuri substructure is a strong point. The regular grid of tall posts drops down the cliff with several levels of nuki (horizontal tie beams), and the lattice reads clearly from both the SE and NW views.",
+   "Siting works: the hall sits on the flat top of the hill with the mountain behind it, and the stage projects towards the open side above the water and valley, giving a dramatic drop.",
+   "The flanking wing pavilions echo Kiyomizu's side wings, and the vermilion posts add accents. The wood floor and edge railing are recognisable.",
+   "trees.partial = 0. The cherry trees and forest on the hilltop are mostly kept, and the site reads as a whole."
+  ],
+  "weaknesses": [
+   "Proportions: the stage is short in depth and hemmed in on three sides by the two wings, so it reads as an inset balcony rather than a wide platform thrust out from the hall. The substructure is almost as wide as the stage and very tall, so the front elevation looks like a tall wooden tower. The horizontal thrust of the real Kiyomizu stage is missing.",
+   "Earthwork is heavy: cut 5000 and maxCut 36. The sheet perspective shows a large grey stone platform cut into the hilltop under the hall. The grey retaining walls at the hall's sides and rear meet the grass slope stiffly, with no transition.",
+   "The post legs mostly end at about the same height on a rocky ledge near the water. The varying lengths that follow the slope are not obvious, and the bases of some legs are hidden in the terrain, which hurts legibility.",
+   "The roof surface shows obvious stepped stripes. The concave curve is only suggested by stepping, and the upturned corners are small. The wing roofs overlap and collide with the main roof somewhat messily.",
+   "The walls are mostly grey glass windows between wood posts, with little white plaster. The underside of the eaves, the brackets (tokyō) and the railing lack detail. Vermilion appears only on a few posts on the wings, so the main hall's vermilion accents are thin.",
+   "The main hall sits too close to the cliff edge, so there is almost no buffer between the stage and the hall. Overall scale is large on the site: the building and substructure take up most of the visible face of the hillside."
+  ],
+  "one_line": "Siting, the irimoya roof and the nuki lattice are all recognisable, but the stage doesn't project far enough and reads as a tower, and the hilltop earthwork is heavy. Solid amateur-to-intermediate work.",
+  "n": 3,
+  "each": [
+   32,
+   32,
+   32
+  ]
+ },
+ "auto": {
+  "blocks": 167913,
+  "building": [
+   60,
+   111,
+   52
+  ],
+  "floating": 0,
+  "pillars": 117,
+  "ungrounded": 0,
+  "issues": 0,
+  "symmetry_x": 0.74
+ },
+ "site": {
+  "cut": 5000,
+  "fill": 1432,
+  "maxCut": 36,
+  "maxFill": 17,
+  "changedColumns": 1392,
+  "changedPct": 8.5,
+  "footprint": 2944,
+  "earthworkPerFootprint": 2.2,
+  "trees": {
+   "original": 104,
+   "removedWhole": 5,
+   "partial": 0,
+   "partialSamples": []
+  }
+ },
+ "tools": {
+  "voxel_start": 1,
+  "voxel_build": 7,
+  "voxel_render": 4,
+  "voxel_finish": 1
+ },
+ "session": {
+  "turns": 40,
+  "cost_usd": 2.2383432000000005,
+  "minutes": 9.3,
+  "stop": "success"
+ },
+ "iterations": 6,
+ "failures": 1,
+ "self_score": 6.5,
+ "builder_summary": "选址：场地整体向北下坡，北侧是湖（水面约 y62）。在 x52–100 的山脊鼻部顶上有一块较平的台地（y≈95–104），台地北缘在 z≈26→12 之间从 y≈95 陡降到湖边，坡向和舞台垂直、坡面整齐，适合懸造，向北看湖面和对岸视野开阔。本堂（24×14 m，面阔 48 格×进深 28 格，地板 y97）坐在台地上；地面偏高的南/西侧挖进山体（最大挖深约 7 格，blend 5 格过渡回原坡），偏低的东侧用石基垫平（maxGap 6）。上覆入母屋造屋顶：blackstone 桧皮葺，japanese 举折凹曲线，出檐 6 格，翼角起翘 3 格，带椽子、破风板、鬼瓦和斗栱，屋脊约 y129，在体量中占主导。舞台（14×9 m，28×18 格）从本堂正面向北伸出，木板地板顺向铺设，三面是带扶手的望柱栏杆。东西两侧有白壁、朱柱的翼廊夹着舞台。舞台下是 5×3 根 2×2 粗柱，加上两翼的细柱共十余根主柱，各自沿坡落地，长度不一。柱间每 6 格一层深色「贯」，纵横拉结，格构通透。舞台前沿距坡面约 26–35 格（13–17 m）。挖方约 5000、填方约 1400，折合每格占地 2.2；清除 5 棵整树，没有半截树。已知不足：1) uphill_gap 检查仍报告 33 列：舞台下低层贯到陡坡地面的空隙超过 2 格。这是懸造格构本身的特点，我补写的沿坡地贯（根がらみ）没有生效。2) 本堂比实物（36×30 m）小，进深偏浅。3) 朱漆只出现在翼廊柱和本堂头贯上，偏少；本堂白壁在深檐阴影下偏灰。4) 没有做台阶、灯笼等人尺度细节；舞台后部被本堂出檐遮住约 4 格。"
+}

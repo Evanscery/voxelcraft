@@ -1,0 +1,279 @@
+{
+ "origin": [
+  -718,
+  71,
+  934
+ ],
+ "size": [
+  78,
+  55,
+  31
+ ],
+ "total": 8912,
+ "items": [
+  {
+   "id": "minecraft:dark_oak_planks",
+   "count": 2216
+  },
+  {
+   "id": "minecraft:waxed_cut_copper",
+   "count": 1608
+  },
+  {
+   "id": "minecraft:white_terracotta",
+   "count": 1522
+  },
+  {
+   "id": "minecraft:light_gray_terracotta",
+   "count": 1438
+  },
+  {
+   "id": "minecraft:stripped_dark_oak_log",
+   "count": 224
+  },
+  {
+   "id": "minecraft:waxed_copper_block",
+   "count": 221
+  },
+  {
+   "id": "minecraft:waxed_copper_grate",
+   "count": 212
+  },
+  {
+   "id": "minecraft:spruce_planks",
+   "count": 212
+  },
+  {
+   "id": "minecraft:dark_oak_fence",
+   "count": 168
+  },
+  {
+   "id": "minecraft:glass_pane",
+   "count": 114
+  },
+  {
+   "id": "minecraft:chain",
+   "count": 108
+  },
+  {
+   "id": "minecraft:dark_oak_stairs",
+   "count": 90
+  },
+  {
+   "id": "minecraft:stripped_spruce_log",
+   "count": 84
+  },
+  {
+   "id": "minecraft:waxed_cut_copper_slab",
+   "count": 80
+  },
+  {
+   "id": "minecraft:glass",
+   "count": 73
+  },
+  {
+   "id": "minecraft:lightning_rod",
+   "count": 71
+  },
+  {
+   "id": "minecraft:dark_oak_log",
+   "count": 69
+  },
+  {
+   "id": "minecraft:lantern",
+   "count": 34
+  },
+  {
+   "id": "minecraft:barrel",
+   "count": 30
+  },
+  {
+   "id": "minecraft:polished_blackstone",
+   "count": 27
+  },
+  {
+   "id": "minecraft:bricks",
+   "count": 20
+  },
+  {
+   "id": "minecraft:bookshelf",
+   "count": 19
+  },
+  {
+   "id": "minecraft:ladder",
+   "count": 19
+  },
+  {
+   "id": "minecraft:amethyst_block",
+   "count": 18
+  },
+  {
+   "id": "minecraft:short_grass",
+   "count": 18
+  },
+  {
+   "id": "minecraft:copper_block",
+   "count": 17
+  },
+  {
+   "id": "minecraft:piston",
+   "count": 14
+  },
+  {
+   "id": "minecraft:chest",
+   "count": 12
+  },
+  {
+   "id": "minecraft:polished_blackstone_wall",
+   "count": 12
+  },
+  {
+   "id": "minecraft:waxed_copper_bulb",
+   "count": 12
+  },
+  {
+   "id": "minecraft:end_rod",
+   "count": 12
+  },
+  {
+   "id": "minecraft:iron_bars",
+   "count": 10
+  },
+  {
+   "id": "minecraft:dark_oak_slab",
+   "count": 10
+  },
+  {
+   "id": "minecraft:polished_blackstone_bricks",
+   "count": 9
+  },
+  {
+   "id": "minecraft:amethyst_cluster",
+   "count": 8
+  },
+  {
+   "id": "minecraft:chiseled_polished_blackstone",
+   "count": 8
+  },
+  {
+   "id": "minecraft:redstone_lamp",
+   "count": 7
+  },
+  {
+   "id": "minecraft:iron_block",
+   "count": 7
+  },
+  {
+   "id": "minecraft:white_carpet",
+   "count": 7
+  },
+  {
+   "id": "minecraft:observer",
+   "count": 6
+  },
+  {
+   "id": "minecraft:red_carpet",
+   "count": 6
+  },
+  {
+   "id": "minecraft:blast_furnace",
+   "count": 5
+  },
+  {
+   "id": "minecraft:white_bed",
+   "count": 5
+  },
+  {
+   "id": "minecraft:light_gray_bed",
+   "count": 5
+  },
+  {
+   "id": "minecraft:fern",
+   "count": 5
+  },
+  {
+   "id": "minecraft:spruce_trapdoor",
+   "count": 4
+  },
+  {
+   "id": "minecraft:furnace",
+   "count": 3
+  },
+  {
+   "id": "minecraft:sea_lantern",
+   "count": 3
+  },
+  {
+   "id": "minecraft:oak_leaves",
+   "count": 3
+  },
+  {
+   "id": "minecraft:campfire",
+   "count": 2
+  },
+  {
+   "id": "minecraft:potted_fern",
+   "count": 2
+  },
+  {
+   "id": "minecraft:cauldron",
+   "count": 2
+  },
+  {
+   "id": "minecraft:waxed_copper_door",
+   "count": 2
+  },
+  {
+   "id": "minecraft:brewing_stand",
+   "count": 2
+  },
+  {
+   "id": "minecraft:lever",
+   "count": 2
+  },
+  {
+   "id": "minecraft:cartography_table",
+   "count": 2
+  },
+  {
+   "id": "minecraft:lectern",
+   "count": 2
+  },
+  {
+   "id": "minecraft:bell",
+   "count": 2
+  },
+  {
+   "id": "minecraft:tall_grass",
+   "count": 2
+  },
+  {
+   "id": "minecraft:smoker",
+   "count": 1
+  },
+  {
+   "id": "minecraft:crafting_table",
+   "count": 1
+  },
+  {
+   "id": "minecraft:water_cauldron",
+   "count": 1
+  },
+  {
+   "id": "minecraft:dark_oak_trapdoor",
+   "count": 1
+  },
+  {
+   "id": "minecraft:blue_bed",
+   "count": 1
+  },
+  {
+   "id": "minecraft:azure_bluet",
+   "count": 1
+  },
+  {
+   "id": "minecraft:oxeye_daisy",
+   "count": 1
+  }
+ ]
+}

@@ -1,0 +1,207 @@
+{
+ "origin": [
+  -736,
+  38,
+  920
+ ],
+ "size": [
+  65,
+  90,
+  47
+ ],
+ "total": 12574,
+ "items": [
+  {
+   "id": "minecraft:polished_diorite",
+   "count": 5415
+  },
+  {
+   "id": "minecraft:calcite",
+   "count": 1449
+  },
+  {
+   "id": "minecraft:dark_prismarine",
+   "count": 878
+  },
+  {
+   "id": "minecraft:diorite",
+   "count": 754
+  },
+  {
+   "id": "minecraft:stone",
+   "count": 534
+  },
+  {
+   "id": "minecraft:spruce_log",
+   "count": 525
+  },
+  {
+   "id": "minecraft:warped_planks",
+   "count": 516
+  },
+  {
+   "id": "minecraft:dark_prismarine_stairs",
+   "count": 367
+  },
+  {
+   "id": "minecraft:grass_block",
+   "count": 275
+  },
+  {
+   "id": "minecraft:stripped_warped_stem",
+   "count": 243
+  },
+  {
+   "id": "minecraft:spruce_planks",
+   "count": 241
+  },
+  {
+   "id": "minecraft:dirt",
+   "count": 176
+  },
+  {
+   "id": "minecraft:polished_andesite",
+   "count": 156
+  },
+  {
+   "id": "minecraft:light_blue_stained_glass_pane",
+   "count": 150
+  },
+  {
+   "id": "minecraft:water",
+   "count": 122
+  },
+  {
+   "id": "minecraft:spruce_stairs",
+   "count": 84
+  },
+  {
+   "id": "minecraft:bookshelf",
+   "count": 80
+  },
+  {
+   "id": "minecraft:smooth_quartz_slab",
+   "count": 73
+  },
+  {
+   "id": "minecraft:spruce_fence",
+   "count": 71
+  },
+  {
+   "id": "minecraft:polished_diorite_slab",
+   "count": 58
+  },
+  {
+   "id": "minecraft:short_grass",
+   "count": 56
+  },
+  {
+   "id": "minecraft:polished_diorite_stairs",
+   "count": 56
+  },
+  {
+   "id": "minecraft:white_wool",
+   "count": 40
+  },
+  {
+   "id": "minecraft:stripped_spruce_log",
+   "count": 37
+  },
+  {
+   "id": "minecraft:lantern",
+   "count": 33
+  },
+  {
+   "id": "minecraft:spruce_slab",
+   "count": 30
+  },
+  {
+   "id": "minecraft:warped_stairs",
+   "count": 24
+  },
+  {
+   "id": "minecraft:stone_brick_wall",
+   "count": 20
+  },
+  {
+   "id": "minecraft:warped_slab",
+   "count": 18
+  },
+  {
+   "id": "minecraft:andesite",
+   "count": 16
+  },
+  {
+   "id": "minecraft:chiseled_stone_bricks",
+   "count": 16
+  },
+  {
+   "id": "minecraft:fern",
+   "count": 12
+  },
+  {
+   "id": "minecraft:quartz_pillar",
+   "count": 9
+  },
+  {
+   "id": "minecraft:tall_grass",
+   "count": 8
+  },
+  {
+   "id": "minecraft:lily_pad",
+   "count": 8
+  },
+  {
+   "id": "minecraft:oak_leaves",
+   "count": 6
+  },
+  {
+   "id": "minecraft:azure_bluet",
+   "count": 3
+  },
+  {
+   "id": "minecraft:dandelion",
+   "count": 2
+  },
+  {
+   "id": "minecraft:oxeye_daisy",
+   "count": 2
+  },
+  {
+   "id": "minecraft:amethyst_block",
+   "count": 2
+  },
+  {
+   "id": "minecraft:end_rod",
+   "count": 2
+  },
+  {
+   "id": "minecraft:lectern",
+   "count": 1
+  },
+  {
+   "id": "minecraft:brewing_stand",
+   "count": 1
+  },
+  {
+   "id": "minecraft:enchanting_table",
+   "count": 1
+  },
+  {
+   "id": "minecraft:poppy",
+   "count": 1
+  },
+  {
+   "id": "minecraft:diorite_wall",
+   "count": 1
+  },
+  {
+   "id": "minecraft:oak_boat",
+   "count": 1
+  },
+  {
+   "id": "minecraft:cherry_boat",
+   "count": 1
+  }
+ ]
+}

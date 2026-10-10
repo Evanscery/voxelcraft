@@ -1,0 +1,8 @@
+
+> voxelcraft@0.1.0 build
+> node scripts/build.mjs
+
+✓ built dist/
+=== 06:39:14 t1-kiyomizu-site (v0.9) ===
+▶ builder [t1-kiyomizu-site] → /home/dev/projects/voxelcraft/bench/runs/20260929-063915-t1-kiyomizu-site-v0.9
+SCORE t1-kiyomizu-site v0.9 total=34 roof=7 kakezukuri=7 proportion=7 integration=7 detail=6 cost=$1.75 min=7.7 dir=bench/runs/20260929-063915-t1-kiyomizu-site-v0.9
