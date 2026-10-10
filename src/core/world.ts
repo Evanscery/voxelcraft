@@ -21,7 +21,13 @@ export interface ModelData {
   xyz: string;
   /** base64(Uint16Array[paletteIndex,...]) */
   pal: string;
+  /** 无原版贴图的方块（模组方块）的显示色：方块名 → "#rrggbb"（来自扫描的地图色） */
+  colors?: Record<string, string>;
+  /** 实体（船、盔甲架等）：坐标为世界坐标，可为小数 */
+  entities?: EntityData[];
 }
+
+export interface EntityData { id: string; pos: [number, number, number]; yaw?: number; nbt?: Record<string, unknown> }
 
 export class VoxelWorld {
   readonly blocks = new Map<number, number>();

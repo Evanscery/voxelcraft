@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { pageBundle, payloadFor } from "./render/headless.js";
 import { runScript } from "./runner/sandbox.js";
-import { loadSite, type SiteData } from "./site/site.js";
+import { loadSite, type SiteData, builtinSite } from "./site/site.js";
 import { VoxelWorld, type ModelData } from "./core/world.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -44,20 +44,12 @@ const runs: Run[] = readdirSync(runsDir).sort().flatMap(d => {
 if (!runs.length) throw new Error("bench/runs 下没有带评分的运行");
 
 const latestOf = (t: Task) => runs.filter(r => r.task.id === t.id).at(-1);
-const T1 = latestOf(taskById.get("t1-kiyomizu-site")!), T2 = latestOf(taskById.get("t2-pagoda-site")!);
-const verdict = (() => {
-  if (!T1) return null;
-  const j1 = T1.summary.judge, ok1 = j1.total >= 38 && j1.integration >= 7;
-  const ok2 = T2 ? T2.summary.judge.total >= j1.total - 4 : false;
-  return { ok: ok1 && ok2, ok1, ok2, t1: j1.total, t2: T2?.summary.judge.total };
-})();
-
 const bar = (v: number) => `<div class="bar"><span style="width:${v * 10}%"></span><b>${v}</b></div>`;
 
 // ---------------------------------------------------------------- 挖填热力图
 const siteCache = new Map<string, SiteData>();
 const siteOf = (name: string) => {
-  if (!siteCache.has(name)) siteCache.set(name, loadSite(join(root, "bench", "sites", `${name}.site.json.gz`)));
+  if (!siteCache.has(name)) siteCache.set(name, loadSite(builtinSite(name)));
   return siteCache.get(name)!;
 };
 async function gridFor(r: Run): Promise<{ W: number; D: number; delta: Int8Array; foot: Uint8Array } | null> {
@@ -69,7 +61,7 @@ async function gridFor(r: Run): Promise<{ W: number; D: number; delta: Int8Array
   if (!g) {
     // 旧运行没有存网格：用最后一轮脚本重新执行一次得到
     const tmp = mkdtempSync(join(tmpdir(), "vc-report-"));
-    const res = await runScript(join(r.run, last, "script.js"), tmp, { site: join(root, "bench", "sites", `${r.task.site}.site.json.gz`) });
+    const res = await runScript(join(r.run, last, "script.js"), tmp, { site: builtinSite(r.task.site) });
     g = res.ok ? res.report.analysis.siteGrid : null;
   }
   if (!g) return null;
@@ -103,9 +95,8 @@ function curve(t: Task): string {
   const X = (i: number) => pad + (n === 1 ? (W - 2 * pad) / 2 : (i * (W - 2 * pad)) / (n - 1)), Y = (v: number) => H - pad - ((v - 20) / 30) * (H - 2 * pad);
   const pts = rs.map((r, i) => `${X(i)},${Y(r.summary.judge.total)}`).join(" ");
   const grid = [20, 30, 40, 50].map(v => `<line x1="${pad}" x2="${W - pad}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e3e7eb"/><text x="4" y="${Y(v) + 4}" font-size="11" fill="#789">${v}</text>`).join("");
-  const target = t.id === "t1-kiyomizu-site" ? `<line x1="${pad}" x2="${W - pad}" y1="${Y(38)}" y2="${Y(38)}" stroke="#2f7d4f" stroke-dasharray="5 4"/><text x="${W - pad - 40}" y="${Y(38) - 4}" font-size="11" fill="#2f7d4f">目标 38</text>` : "";
   const dots = rs.map((r, i) => `<circle cx="${X(i)}" cy="${Y(r.summary.judge.total)}" r="4" fill="#b23a2a"/><text x="${X(i)}" y="${H - 10}" font-size="11" text-anchor="middle" fill="#456">${esc(r.tag)}</text><text x="${X(i)}" y="${Y(r.summary.judge.total) - 8}" font-size="11" text-anchor="middle">${r.summary.judge.total}</text>`).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">${grid}${target}<polyline points="${pts}" fill="none" stroke="#b23a2a" stroke-width="2"/>${dots}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px">${grid}<polyline points="${pts}" fill="none" stroke="#b23a2a" stroke-width="2"/>${dots}</svg>`;
 }
 
 // ---------------------------------------------------------------- 3D 查看器数据（可切换：含场地 / 仅建筑）
@@ -155,9 +146,9 @@ ${existsSync(join(r.run, "site-brief.jpg")) ? `<details class="card"><summary>AI
 ${site ? `<div class="card"><b>地形融合指标</b><table><tr><th>挖方</th><th>填方</th><th>最大挖深 / 填高</th><th>地面改动</th><th>建筑占地</th><th>(挖+填)/占地</th><th>原有树木</th><th>整棵清除</th><th>半截树</th></tr>
 <tr><td>${site.cut}</td><td>${site.fill}</td><td>${site.maxCut} / ${site.maxFill}</td><td>${site.changedColumns} 列（${site.changedPct}%）</td><td>${site.footprint} 列</td><td>${site.earthworkPerFootprint}</td><td>${site.trees.original}</td><td>${site.trees.removedWhole}</td><td><b style="color:${site.trees.partial ? "var(--acc)" : "var(--ok)"}">${site.trees.partial}</b></td></tr></table></div>` : ""}
 ${heat}
-<div class="card"><b>三位评委</b><table><tr><th>评委</th><th>总分</th>${keys.map(([, n]) => `<th>${esc(n)}</th>`).join("")}<th>一句话</th></tr>
+<div class="card"><b>评委（定性评价为主，分数仅作参考）</b><table><tr><th>评委</th><th>总分</th>${keys.map(([, n]) => `<th>${esc(n)}</th>`).join("")}<th>一句话</th></tr>
 ${judges.map((j: any, i) => `<tr><td>${i + 1}</td><td><b>${j.total}</b></td>${keys.map(([k]) => `<td>${j[k]}</td>`).join("")}<td>${esc(j.one_line)}</td></tr>`).join("")}</table>
-<div class="two" style="margin-top:8px"><div><b>优点</b>（中位评委）<ul>${(J.strengths ?? []).map((x: string) => `<li>${esc(x)}</li>`).join("")}</ul></div>
+<div class="two" style="margin-top:8px"><div><b>优点</b><ul>${(J.strengths ?? []).map((x: string) => `<li>${esc(x)}</li>`).join("")}</ul></div>
 <div><b>不足</b><ul>${(J.weaknesses ?? []).map((x: string) => `<li>${esc(x)}</li>`).join("")}</ul></div></div></div>
 <div class="card"><b>Builder 自述</b>（自评 ${esc(r.summary.self_score)}/10，${esc(r.summary.iterations)} 轮迭代，${esc(r.summary.session?.minutes)} 分钟，$${esc(r.summary.session?.cost_usd?.toFixed?.(2))}；工具调用 ${esc(Object.entries(r.summary.tools ?? {}).map(([k, v]) => `${k}×${v}`).join(" "))}）<br>${esc(r.summary.builder_summary)}</div>
 <h3>3D 查看器</h3>${viewerData(r)}
@@ -170,12 +161,12 @@ ${rs.map(x => { const j = x.summary.judge; return `<tr><td><b>${esc(x.tag)}</b><
 </table></details>`;
 }
 
-const order = ["t1-kiyomizu-site", "t2-pagoda-site", "t3-kiyomizu-flat"];
+const order = tasks.map(t => t.id);
 const sections: string[] = [];
 for (const id of order) if (taskById.has(id)) sections.push(await section(taskById.get(id)!));
 
 const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>VoxelCraft · MVP 验收报告</title>
+<title>VoxelCraft 基准报告</title>
 <style>
 :root{--fg:#1d2733;--mut:#5b6b7b;--line:#dfe5ea;--acc:#b23a2a;--ok:#2f7d4f}
 *{box-sizing:border-box}body{margin:0;font:15px/1.6 -apple-system,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;color:var(--fg);background:#f6f8fa}
@@ -191,27 +182,22 @@ details summary{cursor:pointer;color:var(--mut)}.iters{display:grid;grid-templat
 pre{white-space:pre-wrap;background:#f3f5f7;padding:10px;border-radius:6px;font-size:13px}button{font:inherit;padding:2px 10px;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:pointer}
 @media(max-width:800px){.two,.iters{grid-template-columns:1fr}.thumb{width:100%}}
 </style></head><body><main>
-<h1>VoxelCraft · MVP 验收报告</h1>
-<div class="sub">Claude Code 插件：AI 编写体素 DSL 脚本 → three.js 渲染多视图 → 看图迭代修正；基准 v2 要求把建筑融入从 Minecraft 1.21.1 世界截取的真实山地。生成时间 ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC</div>
+<h1>VoxelCraft 基准报告</h1>
+<div class="sub">Claude Code 插件：AI 编写体素 DSL 脚本 → three.js 渲染多视图 → 看图迭代修正；场地任务把建筑放进从 Minecraft 1.21.1 世界扫描来的真实地形。生成时间 ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC</div>
 
-<h2>验收结论</h2>
+<h2>概览</h2>
 <div class="card">
-${verdict ? `<span class="tag" style="background:${verdict.ok ? "var(--ok)" : "var(--acc)"}">${verdict.ok ? "达标" : "未达标"}</span>
-<ul>
-<li>T1 清水寺 @ mountain-1：中位数 <b>${verdict.t1}</b>/50，地形融合 <b>${T1!.summary.judge.integration}</b>（标准：≥38 且地形融合 ≥7）→ ${verdict.ok1 ? "✅" : "❌"}</li>
-<li>T2 三重塔与参道 @ mountain-1（泛化）：<b>${verdict.t2 ?? "-"}</b>/50（标准：≥ T1 − 4 = ${verdict.t1 - 4}）→ ${verdict.ok2 ? "✅" : "❌"}</li>
-</ul>` : "尚无 T1 结果"}
-<table><tr><th>任务</th><th>最新版本</th><th>总分（中位数）</th><th>各评委</th></tr>
-${tasks.map(t => { const r = latestOf(t); return r ? `<tr><td><a href="#${t.id}">${esc(t.title)}</a></td><td>${esc(r.tag)}</td><td><b>${r.summary.judge.total}</b></td><td>${esc((r.summary.judge.each ?? []).join(" / "))}</td></tr>` : ""; }).join("")}</table>
+<table><tr><th>任务</th><th>最新版本</th><th>评委总评</th><th>参考分（中位数）</th></tr>
+${tasks.map(t => { const r = latestOf(t); return r ? `<tr><td><a href="#${t.id}">${esc(t.title)}</a></td><td>${esc(r.tag)}</td><td>${esc(r.summary.judge.one_line ?? "")}</td><td>${r.summary.judge.total}（${esc((r.summary.judge.each ?? []).join(" / "))}）</td></tr>` : ""; }).join("")}</table>
 </div>
 
 ${sections.join("\n")}
 
 <h2>方法</h2>
 <div class="card"><ul>
-<li><b>场地</b>：用原版 Minecraft 1.21.1 服务端（便携 JRE，免 sudo）按固定种子生成世界，定位樱花林群系、强制加载区块后存档；自写 Anvil 读取器（区块 NBT、调色板位压缩），裁出 128×128 山地（北侧河谷、南侧樱花林山顶），保存为 <code>bench/sites/mountain-1.site.json.gz</code>。数据格式与未来 mod 扫描出的地形同构。</li>
-<li><b>Builder</b>：全新的 <code>claude -p</code> 会话，只加载插件，与开发上下文隔离；<code>voxel_start({site})</code> 预载场地并返回场地摘要和高程图；最多 6 轮成功构建，由服务端强制执行预算、失败上限、停滞检测和墙钟限制；可调用独立评论员 <code>voxel_critique</code>，每轮一次。</li>
-<li><b>评委</b>：三位全新会话，只看成品图（东南、西北、整块场地鸟瞰）和最后一轮四视图，另附地形融合自动指标，按任务评分表 5 项 × 10 分打分，取中位数（6 分 = 可辨认但业余，8 分 = 熟练建筑师）。</li>
+<li><b>场地</b>：用原版 Minecraft 1.21.1 服务端（便携 JRE，免 sudo）按固定种子生成世界，定位樱花林群系、强制加载区块后存档；自写 Anvil 读取器（区块 NBT、调色板位压缩），裁出 128×128 山地（北侧河谷、南侧樱花林山顶），保存为游戏扫描格式 <code>bench/sites/mountain-1.scan.json.gz</code>（voxelcraft-scan@1，未来 mod 直接输出同一格式）。</li>
+<li><b>Builder</b>：全新的 <code>claude -p</code> 会话，只加载插件，与开发上下文隔离；<code>voxel_start({site})</code> 预载场地并返回场地摘要和高程图；固定两轮：初稿 → 服务端自动请独立评论员（只看图，不评场地本身）→ 修正 → finish。</li>
+<li><b>评委</b>：两位全新会话，只看成品图（两个斜 45° 视角、整块场地鸟瞰）和最后一轮四视图，另附地形融合自动指标；先写优点与问题，再按任务评分表 5 项 × 10 分给参考分（取中位数）。场地是给定的，不评场地本身，只评建筑与地形的衔接。</li>
 <li><b>融合指标</b>：与原场地逐列比较地面高度，得出挖方、填方和改动面积；原木按连通性分割为单棵树，树叶用多源 BFS 归属到最近的树干，统计整棵清除和被切成半截的树。</li>
 <li><b>渲染</b>：无头 Chromium + SwiftShader，three.js；原版 1.21.1 方块状态与模型（variants、multipart、旋转、uvlock、染色），方块实体近似，顶点 AO + 阴影 + Better Grass。</li>
 </ul></div>

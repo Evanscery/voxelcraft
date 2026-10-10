@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { blockInfo } from "../core/blocks.js";
-import { parseState } from "../core/state.js";
+import { blockId, parseState } from "../core/state.js";
 import { texturesAvailable } from "../core/textures.js";
 import { textureDir } from "../textures/fetch-vanilla.js";
 import { FACES, type RawQuad } from "./geometry.js";
@@ -13,7 +13,7 @@ import { colorCube, entityShape, fluidShape } from "./shapes.js";
 
 export const CELL = 32, TILE = 16, PAD = 8;
 export { QUAD_STRIDE, type PageSpec, type TileRect } from "./spec.js";
-import type { PageSpec, TileRect } from "./spec.js";
+import { glowOf, type PageSpec, type TileRect } from "./spec.js";
 export interface AtlasBundle { specs: PageSpec[]; tiles: TileRect[]; atlas: string; atlasSize: [number, number] }
 
 function fallbackColor(name: string): string {
@@ -59,7 +59,7 @@ function tilePixels(key: string): { px: Uint8Array; alpha: boolean } {
 const clamp = (v: number) => Math.max(0, Math.min(255, v));
 
 /** 方块状态 → 原始四边形：液体 → 原版模型 → 方块实体近似 → 色块 */
-function quadsFor(name: string, props: Record<string, string>, tex: boolean): RawQuad[] {
+function quadsFor(name: string, props: Record<string, string>, tex: boolean, colors?: Record<string, string>): RawQuad[] {
   const fluid = fluidShape(name);
   if (fluid) return fluid;
   if (tex) {
@@ -69,8 +69,18 @@ function quadsFor(name: string, props: Record<string, string>, tex: boolean): Ra
     if (ent) return ent;
     if (baked?.empty) return []; // 空气类、屏障等
   }
-  return colorCube(fallbackColor(name));
+  const c = colors?.[name] ?? colors?.[blockId(name)];
+  const color = c ? c.replace(/^#/, "") : fallbackColor(name);
+  // 模组方块：借同形状原版方块的几何（楼梯、台阶、栅栏…），贴图换成地图色
+  const stand = tex && name.includes(":") ? STAND_IN[blockInfo(name.slice(name.indexOf(":") + 1)).shape] : undefined;
+  const baked = stand ? bakeState(stand, props) : null;
+  if (baked && !baked.empty) return baked.quads.map(q => ({ ...q, tex: `color:${color}`, tint: null }));
+  return colorCube(color);
 }
+const STAND_IN: Partial<Record<string, string>> = {
+  stairs: "stone_stairs", slab: "stone_slab", fence: "oak_fence", fence_gate: "oak_fence_gate", wall: "cobblestone_wall", pane: "glass_pane",
+  trapdoor: "oak_trapdoor", door: "oak_door", carpet: "white_carpet", cross: "short_grass", lantern: "lantern", chain: "chain", torch: "torch",
+};
 
 const isFullFace = (q: RawQuad) => {
   if (!q.cull) return false;
@@ -80,13 +90,13 @@ const isFullFace = (q: RawQuad) => {
 };
 const FACE_AXIS: Record<string, number> = { down: 1, up: 1, north: 2, south: 2, west: 0, east: 0 };
 
-export function buildAtlas(palette: string[]): AtlasBundle {
+export function buildAtlas(palette: string[], colors?: Record<string, string>): AtlasBundle {
   const tex = texturesAvailable();
   const keys: string[] = [], keyIdx = new Map<string, number>();
   const tileOf = (k: string) => { let i = keyIdx.get(k); if (i === undefined) { i = keys.length; keys.push(k); keyIdx.set(k, i); } return i; };
   const raw = palette.map(state => {
     const st = parseState(state);
-    const quads = quadsFor(st.name, st.props, tex).map(q => ({ q, tile: tileOf(q.tint ? `${q.tex}${q.tint}` : q.tex) }));
+    const quads = quadsFor(st.name, st.props, tex, colors).map(q => ({ q, tile: tileOf(q.tint ? `${q.tex}${q.tint}` : q.tex) }));
     return { st, quads };
   });
   const grassTop = keyIdx.has("grass_block_top#91bd59") ? tileOf("grass_block_top#91bd59") : undefined;
@@ -125,6 +135,7 @@ export function buildAtlas(palette: string[]): AtlasBundle {
     return {
       layer: translucent ? "translucent" : anyAlpha && !full ? "cutout" : "opaque",
       q, full, merge, grassTop: st.name === "grass_block" ? grassTop : undefined,
+      glow: glowOf(st.name, st.props) || undefined,
     };
   });
   const atlas = "data:image/png;base64," + PNG.sync.write(png).toString("base64");

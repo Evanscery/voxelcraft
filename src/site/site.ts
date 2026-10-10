@@ -1,47 +1,60 @@
-// 场地（Site）：从游戏存档裁出的一块真实地形，作为建筑的基地。
-// 与未来「mod 扫描数据」同构：方块（局部 x/z，从 0 开始；y 保持世界坐标）+ 原始地面高度图 + 水体/植被掩码 + 来源信息。
-import { readFileSync, writeFileSync } from "node:fs";
+// 场地（Site）：游戏扫描（voxelcraft-scan@1 / 蓝图 / 存档）派生出的一块真实地形，作为建筑的基地。
+// 方块（局部 x/z，从 0 开始；y 保持世界坐标）+ 原始地面高度图 + 液体/植被掩码 + 来源信息。
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { VoxelWorld, type ModelData } from "../core/world.js";
 import { parseState } from "../core/state.js";
-import { AnvilArea } from "./anvil.js";
+import { basename, dirname, join } from "node:path";
+import { classify, registerBlockHints, type BlockHint } from "./classify.js";
+import { decodeScan, type Volume } from "../scan/format.js";
+import { scanAnvil } from "../scan/anvil.js";
+import { formatForFile } from "../blueprint/registry.js";
+export { isNaturalGround, isVegetation } from "./classify.js";
 
 export interface SiteData {
   format: "voxelcraft-site@1";
   name: string;
-  source: { version: string; seed?: string; biome?: string; /** 局部 (0,0) 对应的世界坐标 */ world: [number, number] };
+  source: { version: string; seed?: string; biome?: string; /** 局部 (0,0) 对应的世界坐标 */ world: [number, number]; scanner?: string; mods?: string[] };
   size: [number, number];
-  /** 原始地面高度（不含树木、草、水），索引 z*W+x */
+  /** 原始地面高度（不含树木、草、液体），索引 z*W+x */
   ground: number[];
-  /** 水面高度（无水为 -999） */
+  /** 液体表面高度（水、岩浆或模组液体；无为 -999） */
   water: number[];
   /** 该列有树（原木/树叶）为 1 */
   trees: number[];
   model: ModelData;
+  /** 扫描调色板提供的分类提示（tags/液体/地图色），加载时登记到 classify */
+  hints?: [string, BlockHint][];
 }
 
-// 不算「地面」的自然方块：植被、水、雪层
-const NOT_GROUND = /(_log|_wood|_leaves|_stem|_hyphae|mushroom_block|bee_nest|vine|_petals|short_grass|tall_grass|fern|_sapling|flower|tulip|dandelion|poppy|orchid|allium|bluet|daisy|cornflower|lily|bush|berry|sugar_cane|bamboo|kelp|seagrass|dead_bush|snow$|water|lava|air|moss_carpet|glow_lichen|cocoa|propagule|hanging_roots|pointed_dripstone)/;
-export const isNaturalGround = (name: string) => !NOT_GROUND.test(name);
-export const isVegetation = (name: string) => /(_log|_wood|_leaves|bee_nest|vine|cocoa|propagule)$/.test(name) || /_leaves|_log$/.test(name);
-
-/** 从存档裁出一块场地。rect 为世界坐标 [[x0,z0],[x1,z1]]（含两端） */
-export function extractSite(regionDir: string, rect: [[number, number], [number, number]], meta: { name: string; version: string; seed?: string; biome?: string }): SiteData {
-  const A = new AnvilArea(regionDir);
-  const [[x0, z0], [x1, z1]] = rect, W = x1 - x0 + 1, D = z1 - z0 + 1;
+/** 由扫描体积派生场地：逐列找天然地面、液面、树；渲染/建造用的方块只保留地表以下一层壳。y 为世界坐标 */
+export function deriveSite(v: Volume, name = v.meta.name): SiteData {
+  const [W, H, D] = v.meta.size, [ox, oy, oz] = v.meta.origin;
+  const hints: [string, BlockHint][] = [];
+  const colors: Record<string, string> = {};
+  for (const p of v.palette) {
+    const st = parseState(p.state);
+    if (p.tags || p.fluid || p.color) hints.push([st.name, { tags: p.tags, fluid: p.fluid, color: p.color }]);
+    if (p.color && st.name.includes(":")) colors[st.name] = p.color;
+  }
+  registerBlockHints(hints);
+  const names = v.palette.map(p => parseState(p.state).name);
+  const at = (x: number, y: number, z: number) => v.idx[(y * D + z) * W + x];
   const ground = new Array<number>(W * D), water = new Array<number>(W * D).fill(-999), trees = new Array<number>(W * D).fill(0), top = new Array<number>(W * D);
-  const nameAt = (x: number, y: number, z: number) => parseState(A.get(x, y, z) ?? "minecraft:air").name;
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
-    let y = 319, t = -999;
-    for (; y > -64; y--) {
-      const n = nameAt(x0 + x, y, z0 + z);
-      if (n === "air" || n === "cave_air") continue;
+    let y = H - 1, t = -999;
+    for (; y >= 0; y--) {
+      const id = at(x, y, z);
+      if (id === 0) continue;
+      const n = names[id], c = classify(n);
+      if (c === "air") continue;
       if (t === -999) t = y;
-      if (n === "water" && water[z * W + x] === -999) water[z * W + x] = y;
-      if (/_log$|_leaves$/.test(n)) trees[z * W + x] = 1;
-      if (isNaturalGround(n)) break;
+      if ((c === "fluid" || v.palette[id].state.includes("waterlogged=true")) && water[z * W + x] === -999) water[z * W + x] = y + oy;
+      if (c === "log" || c === "leaves") trees[z * W + x] = 1;
+      if (c === "ground" || c === "solid") break;
     }
-    ground[z * W + x] = y; top[z * W + x] = t;
+    ground[z * W + x] = y + oy; top[z * W + x] = t === -999 ? -999 : t + oy;
   }
   const g = (x: number, z: number) => ground[Math.max(0, Math.min(D - 1, z)) * W + Math.max(0, Math.min(W - 1, x))];
   const w = new VoxelWorld();
@@ -49,27 +62,56 @@ export function extractSite(regionDir: string, rect: [[number, number], [number,
     const edge = x === 0 || z === 0 || x === W - 1 || z === D - 1;
     // 地表以下只保留一层壳（邻列最低地面再往下 4 格）；边缘列厚一些（8 格），剖面随地形起伏，
     // 不把整座山的岩体都搬进来（否则四视图被石头剖面占满、方块数也翻倍）
-    const lo = Math.min(g(x, z), g(x + 1, z), g(x - 1, z), g(x, z + 1), g(x, z - 1)) - (edge ? 8 : 4);
+    const lo = Math.max(oy, Math.min(g(x, z), g(x + 1, z), g(x - 1, z), g(x, z + 1), g(x, z - 1)) - (edge ? 8 : 4));
     for (let y = lo; y <= top[z * W + x]; y++) {
-      const s = A.get(x0 + x, y, z0 + z);
-      if (!s || /:(cave_)?air$/.test(s)) continue;
-      w.set(x, y, z, s);
+      const id = at(x, y - oy, z);
+      if (id === 0 || classify(names[id]) === "air") continue;
+      w.set(x, y, z, v.palette[id].state);
     }
   }
+  const model = w.toModel();
+  if (Object.keys(colors).length) model.colors = colors;
+  const mods = [...new Set(names.filter(n => n.includes(":")).map(n => n.slice(0, n.indexOf(":"))))].sort();
   return {
-    format: "voxelcraft-site@1", name: meta.name,
-    source: { version: meta.version, seed: meta.seed, biome: meta.biome, world: [x0, z0] },
-    size: [W, D], ground, water, trees, model: w.toModel(),
+    format: "voxelcraft-site@1", name,
+    source: { version: v.meta.mc ?? "1.21.1", seed: v.meta.seed, biome: v.meta.biome, world: [ox, oz], scanner: v.meta.scanner.id, ...(mods.length ? { mods } : {}) },
+    size: [W, D], ground, water, trees, model, ...(hints.length ? { hints } : {}),
   };
 }
+
+/** 从存档裁出一块场地。rect 为世界坐标 [[x0,z0],[x1,z1]]（含两端） */
+export function extractSite(regionDir: string, rect: [[number, number], [number, number]], meta: { name: string; version: string; seed?: string; biome?: string }): SiteData {
+  return deriveSite(scanAnvil(regionDir, rect, meta));
+}
+
+/** 内置场地名 → 文件（bench/sites/<name>.scan.json.gz，旧的 .site.json.gz 兼容） */
+export function builtinSite(name: string, root = PLUGIN_ROOT): string {
+  const dir = join(root, "bench", "sites");
+  return [`${name}.scan.json.gz`, `${name}.site.json.gz`].map(f => join(dir, f)).find(f => existsSync(f)) ?? join(dir, `${name}.scan.json.gz`);
+}
+/** 仓库根：从本文件向上找含 bench/sites 的目录（源码 src/site/ 与打包后 dist/ 深度不同） */
+const PLUGIN_ROOT = (() => {
+  let d = dirname(fileURLToPath(import.meta.url));
+  for (let i = 0; i < 4 && !existsSync(join(d, "bench", "sites")); i++) d = dirname(d);
+  return d;
+})();
 
 export function saveSite(site: SiteData, file: string) {
   const json = JSON.stringify(site);
   writeFileSync(file, file.endsWith(".gz") ? gzipSync(json) : json);
 }
+/** 读场地：voxelcraft-scan@1（游戏扫描）、旧 voxelcraft-site@1，或任一已注册的蓝图格式（.litematic/.schem/.nbt/.blueprint） */
 export function loadSite(file: string): SiteData {
   const raw = readFileSync(file);
-  return JSON.parse((file.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8"));
+  const fmt = formatForFile(file);
+  let site: SiteData;
+  if (fmt?.read) site = deriveSite(fmt.read(raw, { name: basename(file).replace(/\..*$/, "") }));
+  else {
+    const j = JSON.parse((raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw).toString("utf8"));
+    site = j.format === "voxelcraft-scan@1" ? deriveSite(decodeScan(j)) : j;
+  }
+  if (site.hints) registerBlockHints(site.hints);
+  return site;
 }
 
 /** 场地的文字摘要：高差、坡度分布、平缓候选区、植被、水体、下坡方向（给 AI 选址用） */

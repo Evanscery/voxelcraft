@@ -15,22 +15,29 @@ export function vecToDir(dx: number, dz: number): Dir {
   return dz >= 0 ? "south" : "north";
 }
 
+/** 命名空间：原版方块的 name 不带前缀（"oak_log"），模组方块保留完整 id（"create:andesite_casing"） */
 export function parseState(s: string, extra?: Props): BlockState {
-  const m = /^\s*(?:minecraft:)?([a-z0-9_]+)\s*(?:\[([^\]]*)\])?\s*$/.exec(s);
+  const m = /^\s*(?:([a-z0-9_.-]+):)?([a-z0-9_./-]+)\s*(?:\[([^\]]*)\])?\s*$/.exec(s);
   if (!m) throw new Error(`无法解析方块 "${s}"（格式: name 或 name[key=value,...]）`);
+  const name = m[1] && m[1] !== "minecraft" ? `${m[1]}:${m[2]}` : m[2];
   const props: Props = {};
-  if (m[2]) for (const kv of m[2].split(",")) {
+  if (m[3]) for (const kv of m[3].split(",")) {
     const [k, v] = kv.split("=").map(t => t.trim());
     if (k && v !== undefined) props[k] = v;
   }
   if (extra) for (const [k, v] of Object.entries(extra)) props[k] = String(v);
-  return { name: m[1], props };
+  return { name, props };
 }
+
+/** 完整命名空间 id */
+export const blockId = (name: string) => (name.includes(":") ? name : `minecraft:${name}`);
+export const namespaceOf = (name: string) => (name.includes(":") ? name.slice(0, name.indexOf(":")) : "minecraft");
 
 export function formatState(st: BlockState): string {
   const keys = Object.keys(st.props).sort();
-  if (!keys.length) return `minecraft:${st.name}`;
-  return `minecraft:${st.name}[${keys.map(k => `${k}=${st.props[k]}`).join(",")}]`;
+  const id = blockId(st.name);
+  if (!keys.length) return id;
+  return `${id}[${keys.map(k => `${k}=${st.props[k]}`).join(",")}]`;
 }
 
 // 2x2 整数矩阵作用于 (x,z)：旋转/镜像。用它同时变换朝向类属性。

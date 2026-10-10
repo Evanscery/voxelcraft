@@ -2,7 +2,9 @@
 // 约定：坐标 [x,y,z]，+x=东 +z=南 +y=上；矩形 [[x1,z1],[x2,z2]] 两端都包含。
 import { blockInfo, defaultProps, PROP_DOMAIN } from "../core/blocks.js";
 import { formatState, IDENTITY, type Mat2, parseState, transformProps, type Props } from "../core/state.js";
-import { VoxelWorld } from "../core/world.js";
+import { VoxelWorld, type EntityData } from "../core/world.js";
+import { classify, isStandable } from "../site/classify.js";
+import { resolveStyle, STYLES, type Style } from "./style.js";
 
 export type V3 = [number, number, number];
 export type V2 = [number, number];
@@ -26,15 +28,30 @@ export class Builder {
   readonly world = new VoxelWorld();
   readonly issues: BuildIssue[] = [];
   readonly logs: string[] = [];
-  readonly meta = { pillars: [] as PillarMeta[], terrain: new Set<number>(), notes: [] as string[], anchors: new Set<number>() };
+  readonly meta = { pillars: [] as PillarMeta[], terrain: new Set<number>(), notes: [] as string[], anchors: new Set<number>(),
+    /** floorplan 登记的房间（世界坐标，rect 为可用室内） */
+    rooms: [] as { name: string; use: string; rect: Rect; y: number; height: number }[],
+    /** 实体（船等），世界坐标 */
+    entities: [] as EntityData[],
+    /** 各列已有屋面的最高 y（世界坐标 "x,z"），相交屋顶取高者 */
+    roofTops: new Map<string, number>(),
+    /** 被挖开（地形方块被删除）的格，fluid_leak 检查场地水是否会灌进来 */
+    excavated: new Set<number>(),
+    /** 浮在水上 / 悬浮在空中的构件（船、飞艇、浮空岛）：键 → 组号。悬空检查时每组最大的连通块视为有支撑 */
+    afloat: new Map<number, number>() };
   private xf: Xf = { m: IDENTITY, t: [0, 0, 0] };
   private resolved = new Map<string, { name: string; props: Props } | null>();
   private issueKeys = new Map<string, BuildIssue>();
   private terrainDepth = 0;
   private seed = 1337;
   maxY = -Infinity; minY = Infinity;
+  /** 当前风格（缺省材料来源），见 style.ts */
+  st: Style = STYLES.generic;
 
   constructor(private validator: Validator, public limit = 400_000) {}
+
+  /** 设定风格：预设名（generic/japanese/chinese/medieval/gothic/fantasy）或覆盖字段的对象；返回当前风格 */
+  style(p?: string | Partial<Style>): Style { if (p !== undefined) this.st = resolveStyle(p, this.st); return this.st; }
 
   // ---------------------------------------------------------------- 问题收集
   /** 同类问题只记一次，并定位到脚本行号 */
@@ -77,7 +94,10 @@ export class Builder {
     const key = `${name}|${JSON.stringify(props)}`;
     const hit = this.propCache.get(key);
     if (hit) return hit;
-    const real = this.validator.domain?.(name) ?? null, dom = real ?? PROP_DOMAIN[blockInfo(name).shape];
+    // 方块实体（床、箱子、告示牌、旗帜、头颅…）的方块状态 JSON 里没有列出属性（由实体渲染），不能据此把 facing/part 当非法属性删掉
+    const r0 = this.validator.domain?.(name) ?? null;
+    const real = r0 && !Object.keys(r0).length && /_bed$|chest$|_sign$|_banner$|_head$|_skull$|shulker_box$|^bell$|^decorated_pot$|^conduit$/.test(name) ? null : r0;
+    const dom = real ?? PROP_DOMAIN[blockInfo(name).shape];
     const out: Props = { ...props }, def = defaultProps(name);
     for (const [k, v] of Object.entries(props)) {
       if (real && !real[k]) {
@@ -150,13 +170,24 @@ export class Builder {
   /** 放一个方块。block 可带属性："spruce_stairs[facing=east,half=top]"；props 会覆盖字符串里的属性 */
   set(p: V3, block: BlockArg | null, props?: Props) {
     const [x, y, z] = p.map(Math.round) as V3;
-    if (block === null) { const w = this.toWorld(x, y, z); this.world.set(w[0], w[1], w[2], null); this.meta.terrain.delete(key3(w)); return; }
+    if (block === null) {
+      const w = this.toWorld(x, y, z), k = key3(w);
+      if (this.meta.terrain.has(k) && this.terrainDepth === 0) this.meta.excavated.add(k);
+      this.world.set(w[0], w[1], w[2], null); this.meta.terrain.delete(k); return;
+    }
     const s = typeof block === "function" ? block(x, y, z) : block;
     if (s === null || s === undefined) return;
     const r = this.resolve(s);
     if (!r) return;
     const w = this.toWorld(x, y, z);
-    const merged = this.checkProps(r.name, props ? { ...r.props, ...props } : r.props);
+    let merged = this.checkProps(r.name, props ? { ...r.props, ...props } : r.props);
+    // 含水：可含水方块放进水里自动 waterlogged；往可含水方块上倒水 → 方块含水而不是被替换（与游戏里用水桶一致）
+    const cur = this.world.get(w[0], w[1], w[2]);
+    if (cur && this.waterloggable(r.name, merged) && merged.waterlogged === undefined && cur.name === "water" && (cur.props.level ?? "0") === "0") merged = { ...merged, waterlogged: "true" };
+    if (cur && r.name === "water" && (merged.level ?? "0") === "0" && this.waterloggable(cur.name, cur.props) && this.terrainDepth === 0) {
+      if (cur.props.waterlogged !== "true") this.world.set(w[0], w[1], w[2], formatState({ name: cur.name, props: { ...cur.props, waterlogged: "true" } }));
+      return;
+    }
     const st = formatState({ name: r.name, props: this.worldProps(merged) });
     if (this.world.size >= this.limit && this.world.getId(w[0], w[1], w[2]) === undefined) {
       throw new BuildLimitError(`方块数超过上限 ${this.limit}，请缩小规模`);
@@ -166,6 +197,28 @@ export class Builder {
     if (w[1] < this.minY) this.minY = w[1];
     const k = key3(w);
     if (this.terrainDepth > 0) this.meta.terrain.add(k); else this.meta.terrain.delete(k);
+  }
+
+  /** 放一个实体（船、盔甲架、物品展示框…）：pos 局部坐标（可带小数，方块中心 = 整数 + 0.5），yaw 为 MC 朝向（0=南 90=西 180=北 270=东），随 with() 变换 */
+  entity(id: string, pos: V3, opts: { yaw?: number; nbt?: Record<string, unknown> } = {}) {
+    const w = this.toWorld(pos[0], pos[1], pos[2]);
+    let yaw: number | undefined;
+    if (opts.yaw !== undefined) {
+      const r = (opts.yaw * Math.PI) / 180, dx = -Math.sin(r), dz = Math.cos(r), m = this.xf.m;
+      const wx = m[0] * dx + m[1] * dz, wz = m[2] * dx + m[3] * dz;
+      yaw = Math.round(((Math.atan2(-wx, wz) * 180) / Math.PI + 360) % 360);
+    }
+    const e: EntityData = { id: id.includes(":") ? id : `minecraft:${id}`, pos: w, ...(yaw !== undefined ? { yaw } : {}), ...(opts.nbt ? { nbt: opts.nbt } : {}) };
+    this.meta.entities.push(e);
+    return e;
+  }
+
+  /** 方块能否含水（有 waterlogged 属性；整块双层台阶除外） */
+  waterloggable(name: string, props: Props = {}): boolean {
+    if (props.type === "double") return false;
+    const real = this.validator.domain?.(name);
+    if (real) return !!real.waterlogged;
+    return WATERLOGGABLE.has(blockInfo(name).shape) || /(_sign|ladder|chest|_coral_fan|_coral|candle|lightning_rod|scaffolding|conduit|_rail)$/.test(name);
   }
 
   /** 读局部坐标处的方块（字符串）或 null */
@@ -205,13 +258,13 @@ export class Builder {
     }
   }
   /** 竖直圆柱：base 为底面中心 */
-  cylinder(o: { base: V3; radius: number; height: number; block: BlockArg; hollow?: boolean }) {
-    const r = o.radius, [cx, cy, cz] = o.base;
-    for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) for (let dz = -Math.ceil(r); dz <= Math.ceil(r); dz++) {
-      const d = Math.hypot(dx, dz);
+  cylinder(o: { base: V3; radius: number; height: number; block: BlockArg; hollow?: boolean; axis?: "x" | "y" | "z" }) {
+    const r = o.radius, [cx, cy, cz] = o.base, ax = o.axis ?? "y";
+    for (let i = -Math.ceil(r); i <= Math.ceil(r); i++) for (let j = -Math.ceil(r); j <= Math.ceil(r); j++) {
+      const d = Math.hypot(i, j);
       if (d > r + 0.3) continue;
       if (o.hollow && d < r - 0.7) continue;
-      for (let y = 0; y < o.height; y++) this.set([cx + dx, cy + y, cz + dz], o.block);
+      for (let h = 0; h < o.height; h++) this.set(ax === "y" ? [cx + i, cy + h, cz + j] : ax === "x" ? [cx + h, cy + i, cz + j] : [cx + i, cy + j, cz + h], o.block);
     }
   }
   /** 椭球 */
@@ -274,7 +327,20 @@ export class Builder {
       if (!s) continue;
       const n = parseState(s).name;
       // 天然树木的树干不算地面（场地里的树），否则柱子会立在树干上
-      if (isGround(n) && !(/(_log|_wood|_stem|_hyphae)$/.test(n) && this.isTerrainAt([x, y, z]))) return y;
+      if (isGround(n) && !(classify(n) === "log" && this.isTerrainAt([x, y, z]))) return y;
+    }
+    return null;
+  }
+
+  /** 水面高度：局部 (x,z) 列中最高的液体格 y（穿过栈桥等建筑构件，碰到地形地面即停），没有则返回 null */
+  fluidY(x: number, z: number, fromY = Infinity): number | null {
+    const top = Math.min(Math.floor(fromY), this.maxY - this.xf.t[1]);
+    for (let y = top; y >= this.minY - this.xf.t[1]; y--) {
+      const s = this.get([x, y, z]);
+      if (!s) continue;
+      const st = parseState(s);
+      if (classify(st.name) === "fluid" || st.props.waterlogged === "true") return y;
+      if (isGround(st.name) && this.isTerrainAt([x, y, z])) return null;
     }
     return null;
   }
@@ -318,12 +384,24 @@ export class Builder {
   }
 
   asTerrain(fn: () => void) { this.terrainDepth++; try { fn(); } finally { this.terrainDepth--; } }
+
+  private afloatGroups = 0;
+  /**
+   * 悬浮物（飞艇、浮空岛、挂在空中的船）：fn 里新放的方块自成一组，悬空检查只要求这一组自身连成一体
+   * （组内最大的连通块视为有支撑；与它断开的碎块仍报悬空）。返回 fn 的返回值
+   */
+  aloft<T>(fn: () => T): T {
+    const before = new Set(this.world.blocks.keys()), g = ++this.afloatGroups;
+    try { return fn(); } finally {
+      for (const k of this.world.blocks.keys()) if (!before.has(k) && !this.meta.terrain.has(k)) this.meta.afloat.set(k, g);
+    }
+  }
 }
 
-export function isGround(name: string): boolean {
-  const s = blockInfo(name).shape;
-  return !(s === "leaves" || s === "cross" || s === "lantern" || s === "torch" || s === "chain" || s === "carpet" || s === "air" || s === "water");
-}
+const WATERLOGGABLE = new Set(["stairs", "slab", "fence", "wall", "pane", "trapdoor", "lantern", "chain"]);
+
+/** 能站立的方块（不含树叶、花草、灯链、液体；分类见 site/classify.ts） */
+export const isGround = isStandable;
 
 function mul(a: Mat2, b: Mat2): Mat2 {
   return [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3]];

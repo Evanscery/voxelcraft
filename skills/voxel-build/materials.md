@@ -66,3 +66,12 @@ barrel #775935 L40; bee_nest #b68f50 L62; beehive #a68651 L58; blast_furnace #63
 activator_rail #73574a L40; calibrated_sculk_sensor #12333f L19; comparator #a09d9b L65; daylight_detector #635641 L37; detector_rail #7b695a L46; dispenser #686868 L44; dropper #686767 L44; lever #7f7d7b L52; moving_piston #808080 L54; observer #5b5b5b L39; piston #786e5d L47; powered_rail #8a6e4a L48; rail #7e7059 L48; repeater #9d9b99 L64; sculk_sensor #0a2f39 L17; sticky_piston #6e755f L48; tnt #a44840 L43; tripwire #818181 L54; tripwire_hook #9f8355 L56
 
 铜块有 4 个氧化阶段（copper → exposed → weathered → oxidized），每个都有 cut_ 与 waxed_ 版本；矿石有 _ore 与 deepslate_*_ore。
+
+## 风格配色要点
+- 日式寺社：屋面 `hiwada`（桧皮葺，近黑，blackstone）或 `kawara`（本瓦，deepslate_tile）；柱与贯 `stripped_spruce_log` / `spruce`；白壁 `white_concrete`，占立面 30–50%；朱漆 `red_terracotta`；石基 `stone_bricks` + `cobblestone`。
+- 中式殿阁：屋面 `deepslate_tile`；朱柱 `red_terracotta` / `red_concrete`；金黄点缀 `yellow_terracotta` / `gold_block`（少量）；台基 `smooth_stone`。
+- 欧式中世纪：墙基 `cobblestone` / `stone_bricks`，木框 `dark_oak_log` / `spruce` + 填充 `white_terracotta`；屋面 `spruce` / `deepslate_tile`；烟囱 `bricks`。
+- 哥特：墙 `stone_bricks` / `polished_deepslate` / `deepslate_bricks`，窗框 `polished_andesite`；屋面 `deepslate_tile` 陡坡；彩窗 `*_stained_glass_pane`。
+- 地中海 / 沙漠：墙 `smooth_sandstone` / `white_terracotta`，屋面 `bricks` / `granite`（红瓦感），点缀 `cyan_terracotta`。
+- 奇幻：`calcite` / `smooth_quartz` 白墙，`warped` / `crimson` 木，`amethyst_block`、`prismarine`、`end_rod`、`sea_lantern` 点缀；洋葱顶、尖锥顶用彩色材料。
+- 蒸汽朋克：深色木 `dark_oak` + 铆接感的铜 `waxed_copper_block` / `waxed_cut_copper` / `waxed_copper_grate`（用 `waxed_` 版：不会氧化变绿；想要铜绿就选 `waxed_oxidized_*`），砖 `bricks`、深石 `polished_blackstone` 作机器底座；铁件 `iron_block` / `iron_bars` / `chain`；细铜管 `lightning_rod`；暖光 `waxed_copper_bulb[lit=true]` / `lantern` / `redstone_lamp[lit=true]`。蒙皮、帆布用 `white_wool` / `brown_wool` / `red_wool` 条纹。魔法元素点缀 `amethyst_block`、`end_rod`、`sea_lantern`、`crying_obsidian`。

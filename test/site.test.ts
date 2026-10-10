@@ -34,9 +34,20 @@ describe("场地操作", () => {
       const s = b.get([x, y, z]); if (s) expect(parseState(s).name).not.toMatch(/_log|_leaves/);
     }
   });
+  it("clearVegetation 后离原木超过 6 格的残叶枯落，邻树的树冠保留", () => {
+    const b = flat(5);
+    b.tree({ at: [15, 15], kind: "oak" });
+    b.tree({ at: [24, 15], kind: "oak" });
+    b.asTerrain(() => b.fill([17, 11, 17], [18, 12, 18], "oak_leaves")); // 无树干的残叶团
+    b.clearVegetation({ rect: [[14, 14], [16, 16]], margin: 1 });
+    expect(b.get([17, 11, 17])).toBeNull();
+    let kept = 0;
+    for (let x = 20; x <= 28; x++) for (let z = 11; z <= 19; z++) for (let y = 6; y <= 16; y++) { const s = b.get([x, y, z]); if (s && /_leaves/.test(s)) kept++; }
+    expect(kept).toBeGreaterThan(10);
+  });
 });
 
-const SITE = "bench/sites/mountain-1.site.json.gz";
+const SITE = "bench/sites/mountain-1.scan.json.gz";
 describe.skipIf(!existsSync(SITE))("mountain-1 场地", () => {
   it("加载后地面高度与方块一致，指标初始为零", () => {
     const data = loadSite(SITE);

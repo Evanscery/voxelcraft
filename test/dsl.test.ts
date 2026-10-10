@@ -136,8 +136,8 @@ describe("推广构件", () => {
     expect(b.world.get(0, 0, 4)?.name).toBe("dark_oak_planks");
     expect(b.world.get(4, 0, 4)?.name).toBe("spruce_planks");
     b.railing({ path: [[0, 0], [8, 0]], y: 1, style: "balustrade", block: "spruce_fence" });
-    expect(b.world.get(0, 2, 0)?.name).toBe("stripped_spruce_log");
-    expect(b.world.get(1, 2, 0)?.name).toBe("spruce_slab");
+    expect(b.world.get(0, 1, 0)?.name).toBe("stripped_spruce_log"); expect(b.world.get(0, 2, 0)?.name).toBe("stripped_spruce_log");
+    expect(b.world.get(1, 2, 0)?.name).toBe("stripped_spruce_log"); expect(b.world.get(1, 1, 0)?.name).toBe("spruce_fence");
     b.pillar({ at: [4, 4], bottom: 1, top: 5, block: "oak_log", base: "stone" });
     expect(b.world.get(4, 1, 4)?.name).toBe("stone");
     expect(b.world.get(4, 2, 4)?.name).toBe("oak_log");

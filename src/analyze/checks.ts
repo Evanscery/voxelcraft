@@ -3,6 +3,8 @@ import { blockInfo } from "../core/blocks.js";
 import { parseState } from "../core/state.js";
 import { key, unkey } from "../core/world.js";
 import type { Builder, V3 } from "../dsl/builder.js";
+import { interior, type InteriorReport } from "./interior.js";
+import { fluidCheck, type FluidReport } from "./fluids.js";
 
 export interface Analysis {
   blockCount: number;
@@ -14,6 +16,10 @@ export interface Analysis {
   floating: { blocks: number; groups: { size: number; min: V3; max: V3 }[] };
   pillars: { count: number; ungrounded: number; samples: V3[]; length?: { min: number; max: number; mean: number; distinct: number } };
   symmetry: { x: number; z: number };
+  /** floorplan 登记的房间：面积、能否从外面走进去 */
+  interior?: InteriorReport;
+  /** 建造的液体：外溢出口、挖开后场地水灌入（见 fluids.ts） */
+  fluids?: FluidReport;
 }
 
 export function analyze(b: Builder): Analysis {
@@ -35,6 +41,9 @@ export function analyze(b: Builder): Analysis {
   const floating = { blocks: 0, groups: [] as { size: number; min: V3; max: V3 }[] };
   if (bounds) {
     const seen = new Set<number>(), queue: number[] = [];
+    // 液体不需要支撑（水源方块可以悬在空中），也不传递支撑
+    const fluid = new Set<number>();
+    for (const [k, id] of w.blocks) { const st = w.stateOf(id); if (st.name === "water" || st.name === "lava" || st.name === "bubble_column") { fluid.add(k); seen.add(k); } else if (st.name === "lily_pad") seen.add(k); }
     for (const k of w.blocks.keys()) if (unkey(k)[1] === bounds.min[1]) { seen.add(k); queue.push(k); }
     // 预载的场地方块（真实地形）本身就是支撑：场地边缘被裁掉树干的树冠等不算悬空
     for (const k of b.meta.anchors) if (!seen.has(k) && w.blocks.has(k) && b.meta.terrain.has(k)) { seen.add(k); queue.push(k); }
@@ -44,12 +53,26 @@ export function analyze(b: Builder): Analysis {
         const [x, y, z] = unkey(start[i]);
         for (const [dx, dy, dz] of N) {
           const nk = key(x + dx, y + dy, z + dz);
-          if (!mark.has(nk) && w.blocks.has(nk)) { mark.add(nk); start.push(nk); }
+          if (!mark.has(nk) && w.blocks.has(nk) && !fluid.has(nk)) { mark.add(nk); start.push(nk); }
         }
       }
       return start;
     };
     flood(queue, seen);
+    // 浮在水上的船、悬浮的飞行器（aloft 组）：每组只认它最大的连通块为有支撑，与主体断开的碎块仍算悬空
+    const groups = new Map<number, number[]>();
+    for (const [k, g] of b.meta.afloat) if (!seen.has(k) && w.blocks.has(k)) { const l = groups.get(g); if (l) l.push(k); else groups.set(g, [k]); }
+    for (const ks of groups.values()) {
+      const mine = new Set(ks), tmp = new Set<number>(seen);
+      let best: number[] = [], bestN = 0;
+      for (const k of ks) {
+        if (tmp.has(k)) continue;
+        tmp.add(k);
+        const comp = flood([k], tmp), n = comp.reduce((a, c) => a + (mine.has(c) ? 1 : 0), 0);
+        if (n > bestN) { best = comp; bestN = n; }
+      }
+      for (const c of best) seen.add(c);
+    }
     for (const k of w.blocks.keys()) {
       if (seen.has(k)) continue;
       seen.add(k);
@@ -96,6 +119,8 @@ export function analyze(b: Builder): Analysis {
     floating,
     pillars: { count: b.meta.pillars.length, ungrounded: ung.length, samples: ung.slice(0, 5), length: lengthStats(b.meta.pillars.map(p => p.top - p.bottom + 1)) },
     symmetry: { x: sym(0), z: sym(2) },
+    interior: interior(b),
+    fluids: fluidCheck(b),
   };
 }
 

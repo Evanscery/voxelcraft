@@ -17,7 +17,9 @@ interface StyleDef { ranges: [Seg, Seg][]; sprintFrac: number; pitch: number }
 export const STYLES: Record<RoofStyle, StyleDef> = {
   tang: { ranges: [[1, 2], [2, 4], [3, 5]], sprintFrac: 0.18, pitch: 0.45 },
   song: { ranges: [[1, 2], [2, 4], [4, 5]], sprintFrac: 0.22, pitch: 0.55 },
-  japanese: { ranges: [[1, 2], [2, 4], [4, 6]], sprintFrac: 0.28, pitch: 0.6 },
+  // 和式：起步区不用 ① 平段（出檐一大圈平的会读成「裳階」双重檐）；0.25 → 0.5 → 0.75 → 1 四档大致均分（如 5/7/5/3 格），
+  // 整条坡都在逐渐变陡，是一条完整、柔和的凹曲线（只在檐口弯一下、屋身是直坡，评委读成折线）
+  japanese: { ranges: [[2, 3], [3, 4], [4, 5]], sprintFrac: 0.2, pitch: 0.56 },
   ming: { ranges: [[2, 2], [3, 4], [4, 6]], sprintFrac: 0.33, pitch: 0.75 },
   qing: { ranges: [[2, 3], [3, 5], [5, 6]], sprintFrac: 0.38, pitch: 0.85 },
   auto: { ranges: [[1, 2], [2, 4], [3, 6]], sprintFrac: 0.25, pitch: 0.7 },
@@ -74,7 +76,8 @@ export function profile(o: ProfileOptions): Profile {
     const zoneOf = (i: number) => (i < start ? 0 : i < start + buffer ? 1 : 2);
     // 起步区：只有檐口最外约 1/3（至少 1 格）是 ① 平段，其余用 ②，避免出现一条宽平的「帽檐」
     const flat = st.ranges[0][0] === 1 ? Math.max(1, Math.round(start / 3)) : 0;
-    const lo = (i: number): Seg => (zoneOf(i) === 0 ? (i < flat ? 1 : st.ranges[0][1]) : st.ranges[zoneOf(i)][0]);
+    // 起步区含 ① 的风格：平段之外固定用 ②；不含 ① 的风格（和式）起步区可在 ②③ 间渐变，凹曲线从檐口就开始，而不是一整段直坡加一顶陡帽
+    const lo = (i: number): Seg => (zoneOf(i) === 0 ? (flat ? (i < flat ? 1 : st.ranges[0][1]) : st.ranges[0][0]) : st.ranges[zoneOf(i)][0]);
     const hi = (i: number): Seg => (zoneOf(i) === 0 && i < flat ? 1 : st.ranges[zoneOf(i)][1]);
     // 理想曲线：屋段从檐口到屋脊按 (i/(n-1))^γ 递增（γ 越大，陡段越集中在脊侧），
     // 再夹到各区允许范围、修正为「单调不降且相邻只差一级」。搜索 γ 使总高最接近目标。

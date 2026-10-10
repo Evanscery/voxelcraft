@@ -7,7 +7,10 @@ export interface MeshInput {
   filter?: (x: number, y: number, z: number) => boolean;
 }
 export interface MeshBuffers { position: Float32Array; normal: Float32Array; uv: Float32Array; color: Float32Array; index: Uint32Array }
-export type MeshOut = Record<"opaque" | "cutout" | "translucent", MeshBuffers>;
+export type MeshOut = Record<"opaque" | "cutout" | "translucent" | "glow", MeshBuffers> & {
+  /** 发光方块的位置与亮度：x, y, z, glow 四个一组（场景里据此加点光） */
+  lights: Float32Array;
+};
 
 // FACES 顺序与 geometry.ts 一致：down up north south west east
 const DIR = [[0, -1, 0], [0, 1, 0], [0, 0, -1], [0, 0, 1], [-1, 0, 0], [1, 0, 0]];
@@ -24,13 +27,15 @@ export function mesh(inp: MeshInput): MeshOut {
     grid.set(K(x, y, z), pal[i]);
   }
   const occ = (x: number, y: number, z: number) => { const p = grid.get(K(x, y, z)); return p !== undefined && specs[p].full; };
-  const out = { opaque: new Buf(), cutout: new Buf(), translucent: new Buf() };
+  const out = { opaque: new Buf(), cutout: new Buf(), translucent: new Buf(), glow: new Buf() };
+  const lights: number[] = [];
   const [AW, AH] = inp.atlasSize;
   const tiles = inp.tiles;
 
   for (const [k, p] of grid) {
     const z = (k % 4096) - 2048, y = (Math.floor(k / 4096) % 4096) - 2048, x = Math.floor(k / 4096 / 4096) - 2048;
     const s = specs[p], q = s.q;
+    if (s.glow) lights.push(x + 0.5, y + 0.5, z + 0.5, s.glow);
     // Better Grass：侧面斜下方也是草方块时，侧面画成草顶（并去掉叠加层）
     const betterSide = (d: number[]) => { const b = grid.get(K(x + d[0], y - 1, z + d[2])); return b !== undefined && specs[b].grassTop !== undefined; };
     for (let o = 0; o < q.length; o += QUAD_STRIDE) {
@@ -45,7 +50,7 @@ export function mesh(inp: MeshInput): MeshOut {
           tile = s.grassTop;
         }
       }
-      const layer = s.layer === "translucent" ? out.translucent : alpha || s.layer === "cutout" ? out.cutout : out.opaque;
+      const layer = s.glow ? out.glow : s.layer === "translucent" ? out.translucent : alpha || s.layer === "cutout" ? out.cutout : out.opaque;
       // 换贴图时按格子偏移平移 uv
       const t0 = tiles[q[o + 24]], t1 = tiles[tile], du = (t1.cx - t0.cx) / AW, dv = -(t1.cy - t0.cy) / AH;
       const base = layer.vcount;
@@ -66,7 +71,7 @@ export function mesh(inp: MeshInput): MeshOut {
         layer.pos.push(x + q[o + v * 3], y + q[o + v * 3 + 1], z + q[o + v * 3 + 2]);
         layer.nor.push(q[o + 20], q[o + 21], q[o + 22]);
         layer.uv.push(q[o + 12 + v * 2] + du, q[o + 13 + v * 2] + dv);
-        const a = AO_LEVEL[aos[v]]; layer.col.push(a, a, a);
+        const a = s.glow ? 1 : AO_LEVEL[aos[v]]; layer.col.push(a, a, a);
       }
       layer.vcount += 4;
       // 按 AO 选对角线，避免各向异性的明暗条纹
@@ -74,7 +79,7 @@ export function mesh(inp: MeshInput): MeshOut {
       else layer.idx.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
     }
   }
-  return { opaque: out.opaque.done(), cutout: out.cutout.done(), translucent: out.translucent.done() };
+  return { opaque: out.opaque.done(), cutout: out.cutout.done(), translucent: out.translucent.done(), glow: out.glow.done(), lights: new Float32Array(lights) };
 }
 
 class Buf {

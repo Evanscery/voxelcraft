@@ -4,8 +4,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser } from "playwright-core";
-import type { ModelData } from "../core/world.js";
+import { VoxelWorld, type ModelData } from "../core/world.js";
 import { buildAtlas } from "./atlas.js";
+import { ENTITY_NS } from "./shapes.js";
 import type { Job } from "./page/main.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -33,7 +34,8 @@ export async function closeBrowser() { await browser?.close().catch(() => {}); b
 
 /** 把模型 + 图集打包成页面需要的 payload（viewer 也复用） */
 export function payloadFor(model: ModelData) {
-  const a = buildAtlas(model.palette);
+  model = withEntities(model);
+  const a = buildAtlas(model.palette, model.colors);
   return { xyz: model.xyz, pal: model.pal, specs: a.specs, tiles: a.tiles, atlas: a.atlas, atlasSize: a.atlasSize, bounds: model.bounds };
 }
 
@@ -82,4 +84,18 @@ export async function renderBrief(data: import("./page/brief.js").BriefData): Pr
     const url = await page.evaluate(d => (window as any).VC.brief(d), data);
     return Buffer.from((url as string).split(",")[1], "base64");
   } finally { await page.close().catch(() => {}); }
+}
+
+/** 实体（船等）不在方块网格里：渲染前临时放进它所在的空格（几何见 shapes.ts mobShape） */
+export function withEntities(model: ModelData): ModelData {
+  if (!model.entities?.length) return model;
+  const w = VoxelWorld.fromModel(model);
+  for (const e of model.entities) {
+    const x = Math.floor(e.pos[0]), z = Math.floor(e.pos[2]), y = Math.round(e.pos[1]);
+    if (w.get(x, y, z)) continue;
+    const id = e.id.replace(/^minecraft:/, "").replace(/:/g, "_");
+    w.set(x, y, z, `${ENTITY_NS}${id}[dy=${Math.round((e.pos[1] - y) * 16)},rotation=${Math.round(((e.yaw ?? 0) % 360) / 22.5) & 15}]`);
+  }
+  const out = w.toModel();
+  return { ...out, colors: model.colors };
 }

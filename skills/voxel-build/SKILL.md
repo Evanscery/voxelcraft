@@ -5,133 +5,171 @@ description: 用 VoxelCraft DSL 生成体素 / Minecraft 建筑并通过多视�
 
 # VoxelCraft 建筑工作流
 
-你通过写 **JS 脚本**（调用 DSL）来生成体素建筑。不要逐个手写方块坐标，要用原语组合、循环和对称。
-工具：`voxel_start` → `voxel_build`（返回诊断 JSON + 四视图）→ 可选 `voxel_render` → `voxel_finish`。
-辅助工具（不耗预算）：`voxel_materials` 按颜色/类别检索 1.21.1 全部方块；`voxel_palette` 渲染候选材质色板，用眼睛选材；`voxel_critique` 请一位独立评论员看图挑毛病。
+你通过写 **JS 脚本**（调用 DSL）来生成体素建筑。不要逐个手写方块坐标，要用原语组合、循环和对称，优先用**组合构件**（`hall` / `tower` / `walls` / `facade` / `floorplan` / `pool`…），它们把构造逻辑和细部都做好了。
+工具：`voxel_start` → `voxel_build`（初稿）→ 自动评论 → `voxel_build`（修正）→ `voxel_finish`。
+辅助工具（不耗预算）：`voxel_materials` 按颜色/类别检索方块；`voxel_palette` 渲染候选材质色板。
 
-## 流程
+## 流程：固定两轮（没有第三次构建）
 
 1. **设计说明**（写在回复里，不调用工具）：
-   - 尺度：默认 1 格 = 0.5 m，除非用户另有要求。把关键尺寸换算成格数。
-   - 组成：主体、结构、屋顶、地形、附属物，各部分给出包围盒坐标。
-   - 材质调色板：3–6 种主材质，写出具体方块 id。
+   - 风格：选一个 `b.style(...)` 预设（见下），或在预设上覆盖个别材料。
+   - 尺度：默认 1 格 = 0.5 m。把关键尺寸换算成格数。
+   - 组成：主体、结构、屋顶、地形、附属物，各部分的包围盒与相互比例。
+   - 材质调色板：3–6 种主材质，写出方块 id。
    - 该建筑最有辨识度的 3 个特征，它们是评判成败的标准。
-   - **需求清单**：把用户需求里每一条明确要求（颜色、尺寸、构件、环境等）逐条编号列出。
-2. `voxel_start({name, prompt, site?})`，得到 `run_id` 和 `script_path`。**需求里给了场地时必须传 `site`**，返回里会有场地摘要和高程图（见「场地任务」）。
-3. 用 Write 把完整脚本写到 `script_path`，然后调用 `voxel_build({run_id, script_path})`。
-4. **看图 + 看诊断**，按下面的「质量清单」逐项写出本轮评审，并给出严格自评分（见评分尺度）：
-   - 诊断里的 `issues`、`floating`、`pillars.ungrounded` 必须清零。
-   - **逐条核对需求清单，以「在渲染图里看得见」为准**，脚本里写了不算：放在檐下阴影里、被树挡住、面积太小的点缀，评委都看不到。看不到就加大面积、换到显眼位置，或者换更醒目的颜色。
-   - 用评委的眼光看成品视角：画面中心最显眼的瑕疵是什么？先修它。
-   - 列出**最多 3 条**本轮要改的点，按对整体观感的影响排序。优先改轮廓和比例，其次是结构，最后是细节。
-   - 每轮至少用一次 `voxel_render` 看细节（换角度的 beauty 图，或关键部位的 single 大图），四视图太小，看不出细节问题。
-5. 用 **Edit** 修改脚本（不要整份重写），再 `voxel_build`。重复第 4–5 步。
-6. **何时 finish**：
-   - 只有当清单全部通过、且严格自评 ≥ 9 时，才允许提前 finish；否则一直用到预算用完。
-   - 返回 `remaining: 0`、`stagnant: true` 或「预算已用尽」时立即 finish，不要反复重试。
+   - **需求清单**：把需求里每一条明确要求（颜色、尺寸、构件、环境等）逐条编号。
+2. 先读 `dsl-reference.md`（第一次使用时必须读完），然后 `voxel_start({name, prompt, site?})`。**需求里给了场地必须传 `site`**。
+3. **第 1 次 `voxel_build`：完整初稿。** 用 Write 把完整脚本写到 `script_path`，一次写全所有构件与细节（立面开间、窗、栏杆、础石、植被、水景……），不要留到以后补：只剩一次修改机会。
+   - 返回：诊断 JSON + 四视图 + **独立评论员的意见**（服务端自动请，约 1–2 分钟）。
+4. **第 2 次 `voxel_build`：修正。**
+   - 先清零诊断里的 `issues`、`floating`、`pillars.ungrounded`、`fluid_leak`。
+   - 然后按评论员意见和你自己对照需求清单的检查，列出最多 5 条修改，先轮廓比例、再结构、最后细节。评论员的建议是参考，与需求或构造常识冲突时以需求为准。
+   - 用 **Edit** 一次改完，再构建。
+   - 不确定细节时可以先 `voxel_render` 看一张大图（每轮最多 2 次，非必要不用）。
+5. **`voxel_finish`**：在 summary 里写设计取舍、结果和已知不足。自评要严格（6=业余，8=熟练，10=专业）。
 
-## 质量清单（每轮对照）
+## 质量清单（写脚本时就对照）
 
-1. **轮廓与比例**：远看剪影是否一眼可辨？主次体量关系、高宽比是否与需求（或实物）一致？
-2. **结构逻辑**：荷载路径清楚（柱、梁、托架、基座），没有悬空，承重构件与地形交接合理。
-3. **层次与进深**：墙面退在柱/梁后面，屋檐有厚度和阴影（`fascia`、`corbels`、`overhang`），立面不是一张平板。
-4. **材质与色彩**：3–6 种主材，明暗对比清楚，有点缀色；大面积表面加入少量同色系变化（`mix`），但不要花哨成噪点。
-5. **人尺度细节**：栏杆（加 `cap` 做扶手，远看才看得见）、门窗、灯笼、台阶、檐下细节。
-6. **地形与环境**：坡度有变化、自然过渡（自动材质），有岩石露头；植被成簇、疏密有致（用 `forest`），不要排成行，也不要挡住主体；近景撒 `groundCover`。
-7. **（场地任务）地形融合**：看 `site_integration` 指标与图——建筑顺着原地形落脚，挖填量适度，没有半截树，改动过的地面与周边自然衔接。
+1. **轮廓与比例**：远看剪影一眼可辨；主次体量、高宽比与实物一致。先在设计说明里算好尺寸。
+2. **结构逻辑**：荷载路径清楚（柱、梁、扶壁、拱、台基）；没有悬空；承重构件与地面交接合理（础石、勒脚、台基）。
+3. **层次与进深**：
+   - 立面按开间组织（`facade` / `arcade` / `timberFrame` / `walls({windows})`），有门、窗、线脚，不是一整片平墙。
+   - 屋檐、檐口有厚度和阴影（出檐 + `fascia`、`band` 线脚、托架）。
+4. **材质与色彩**：3–6 种主材，明暗对比清楚。
+   - 点缀色放在阳光照得到、视线正对的地方。
+   - 大面积石材用 `weather` 加少量同色系变体。
+5. **人尺度细节**：门窗、栏杆、灯、台阶（`stairs({railing:true})`）、烟囱、老虎窗、柱头……按风格取舍。
+6. **地形与环境**：顺着原地形落脚，挖填适度；植被成簇（`forest`），不挡主体；近景 `groundCover`；水景不外溢。
+7. **功能与室内**（有居住、使用功能的建筑）：用 `floorplan` 按用途划分房间，每个房间都要能从门走进去，层与层之间用 `stairwell` 连通。`voxel_build` 的 `rooms` 会报告走不进的房间。有房间时 `voxel_finish` 输出分层平面（标房间名）、纵剖面和剖切透视：室内也会被看到——房间名起得清楚，每间的用途要能从陈设看出来，室内要有光源（`floorplan` 给了 `height` 会自动挂灯，大房间再沿墙补灯）。
 
-## 评分尺度（自评要严格）
+## 风格预设
 
-- 6 分：可辨认但明显业余（形体对，但平板、缺细节、有瑕疵）。
-- 8 分：熟练的 Minecraft 建筑师水平（层次丰富，细节到位，没有明显问题）。
-- 10 分：专业作品级。
+`b.style("medieval")` 之后，各构件没写的材料（木、柱、石、墙面、屋面、栏杆、玻璃、门）和构造习惯（屋顶类型与坡度、窗的样式、家具体系、斗栱）都取自预设；任何显式参数总是优先。`b.style({ roof:"deepslate_tile" })` 在当前预设上覆盖个别字段。不设时为 `generic`。
 
-`voxel_render` 用于看清细节，每轮最多 3 次，常用：
-- `{views:["iso"]}`：单张大透视图
-- `{section:{axis:"y", at:20}}`：y≤20 的水平剖面，检查内部与柱网
-- `{kind:"beauty", yaw:-45}`：从西南方向看
+| 预设 | 木 / 柱 | 墙 / 石 | 屋面 | 习惯 |
+|---|---|---|---|---|
+| `generic` | oak / oak_log | white_terracotta / cobblestone | spruce，双坡 45° | 玻璃窗，西式家具 |
+| `japanese` | spruce / stripped_spruce_log | white_concrete / stone | hiwada（近黑），入母屋 + 和式举折 | 障子、深出檐、回廊、斗栱 |
+| `chinese` | dark_oak / red_terracotta | white_terracotta / smooth_stone | deepslate_tile，四坡 + 宋式举折 | 格子窗、斗栱 |
+| `medieval` | spruce / dark_oak_log | white_terracotta / cobblestone | spruce，陡双坡 | 半木构、玻璃窗 |
+| `gothic` | dark_oak / polished_deepslate | smooth_stone / cobbled_deepslate | deepslate_tile，很陡 | 尖拱窗、石栏杆 |
+| `fantasy` | warped / stripped_warped_stem | smooth_quartz / calcite | warped，攒尖 | 浅蓝玻璃、紫水晶点缀 |
+| `steampunk` | dark_oak / stripped_dark_oak_log | spruce_planks、bricks / polished_blackstone | waxed_cut_copper，双坡 | 铜门、铜点缀、玻璃窗 |
 
-## 读图须知
-
-- 合图四格：FRONT（从南往北看，横轴 x）、SIDE（从东往西看，横轴 z、向右递减）、TOP（北在上，横轴 x、纵轴 z 向下递增）、PERSPECTIVE（从东南俯视）。
-- 正交图的刻度是**方块坐标**，可以直接对照脚本里的数字。
-- 坐标系：+x=东，+z=南，+y=上。
-
-## DSL 速查（完整说明见 dsl-reference.md，第一次使用前务必先读）
+## DSL 速查（完整说明见 dsl-reference.md）
 
 ```js
-const b = build();                       // 全局也有 b
-// 地形优先：后面的 pillar/tree/foundation 会自动落到地面
-b.terrain({ rect:[[0,0],[47,39]], height:(x,z)=> 6 + Math.round(b.noise(x,z,14)*3), surface:"grass_block" });
-b.foundation({ rect:[[10,10],[30,24]], top:9, block:"cobblestone" });
-b.room({ rect:[[10,10],[30,24]], y:10, height:5, wall:"oak_planks", floor:"spruce_planks",
-         frame:{ block:"stripped_oak_log", every:5 }, windows:{ every:5, width:2, height:2, sill:1 },
-         doors:[{ side:"south", at:19, width:2 }] });
-b.roof({ rect:[[10,10],[30,24]], y:15, type:"gable", pitch:1, overhang:1, material:"spruce", gableBlock:"oak_planks" });
-b.symmetric({ axis:"x", center:20 }, b => b.set([12,11,25], "lantern"));   // 画一半，另一半自动镜像
-b.tree({ at:[4,32], kind:"oak" });
+// 东方木构殿堂（坡地）：hall 自动台基/柱网、开间立面、屋顶
+b.style("japanese");
+const [c] = b.scanSite({ main:[30,18], terrain:"slope" });          // 选址候选按分数排序
+b.clearVegetation({ rect:c.bounds, margin:4 });
+const h = b.hall({ rect:c.main, y:c.y, height:9, front:c.facing, accent:"red_terracotta" });
 ```
+```js
+// 西式礼拜堂 + 八角钟楼
+b.style("gothic");
+b.foundation({ rect:[[0,0],[14,30]], top:64, block:"stone_bricks" });
+b.walls({ fp:[[0,0],[14,30]], y:65, height:10, block:"stone_bricks", door:{ edge:0, width:2 } });
+for (const z of range(4, 26, 6)) { b.window({ at:[0,67,z], out:"west", kind:"pointed", width:3, height:5 }); b.buttress({ at:[-1,z+3], out:"west", y:65, height:9 }); }
+b.window({ at:[7,70,0], out:"north", kind:"rose", width:7 });
+b.roof({ rect:[[0,0],[14,30]], y:75, type:"gable", overhang:1 });
+b.tower({ center:[7,34], r:5, sides:8, y:65, height:22, roof:"cone", windows:true, door:{ edge:2 } });
+b.floorplan({ rect:[[0,0],[14,30]], y:65, height:9, rooms:[{ name:"中殿", use:"chapel", rect:[[0,0],[14,30]], back:"south" }] });
+```
+```js
+// 奇幻：六角亭 + 法师塔 + 喷泉
+b.style("fantasy");
+const pav = b.regular([0,0], 6, 6);                                  // 六边形 footprint
+b.floor({ fp:pav, y:64, block:"calcite" });
+b.ringPillars({ fp:pav, top:70, every:3 });
+b.roof({ footprint:pav, y:71, type:"pyramid", overhang:2, finial:["amethyst_block","end_rod"] });
+b.tower({ center:[20,0], r:4, sides:0, y:64, height:26, roof:"onion", windows:true, battlements:true });
+b.fountain({ center:[10,12], r:4, sides:8, tiers:2 });
 ```
 
-核心：`set / fill / clear / replace / line / cylinder / ellipsoid / with / symmetric / repeat / range / mix / noise / groundY / get / log`
-构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / corbels / roof / bridge / foundation / terrain / tree / forest / groundCover`
-曲线：`profile / cliffProfile`；场地：`siteY / slopeAt / siteInfo / grade / excavate / embank / clearVegetation / retainingWall`
+```js
+// 悬浮的载具：船身 + 气囊 + 吊索 + 推进器，舱内按层分区
+b.style("steampunk");
+b.aloft(() => {
+  const h = b.hull({ at:[0,0], deck:80, facing:"east", length:41, beam:11, depth:10, levels:2, bow:"pointed" });
+  const e = b.envelope({ center:[0,98,0], length:56, radius:9, facing:"east", alt:"red_wool", gores:8 });
+  for (const s of [-12, 0, 12]) for (const w of [-4, 4]) { const p = h.at(s, w, 81); b.rope({ from:p, to:[p[0], e.bottomAt(s), p[2]] }); }
+  b.propeller({ at:h.at(h.sMin - 1, 0, 76), facing:"west", r:4, shaft:2 });
+  h.levels.forEach((L, i) => b.floorplan({ clip:L.cells, y:L.y, height:L.height, rooms:[ /* 每层 2–4 间：{name, use, rect, back} */ ] }));
+});
+```
+
+- 核心：`set / fill / clear / replace / line / cylinder（axis 可横放） / ellipsoid / with / symmetric / repeat / range / mix / noise / groundY / get / log / style / entity / aloft`
+- 平面形状：`regular / circle / footprint / walls / ringPillars`；`floor / deck / foundation / roof / pool` 都接受多边形 `fp`
+- 组合构件：`hall / stilts / tower / facade / floorplan / furnish / stairwell`
+- 结构构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / corbels / roof / bridge / foundation / band / weather`
+- 西式/通用：`arch / arcade / portal / window / column / buttress / battlements / timberFrame / chimney / dormer / dome / spiralStair / ship`
+- 载具与机械：`hull / envelope / propeller / gear / pipe / rope`
+- 水景与液体：`pool / stream / moat / fountain / well / pier / boat`
+- 地形与植被：`terrain / tree / forest / groundCover`；曲线 `profile / cliffProfile`
+- 场地：`scanSite / siteY / slopeAt / siteInfo / grade / excavate / embank / clearVegetation / retainingWall`
 
 ## 场地任务（在给定的真实地形上建造）
 
-`voxel_start({..., site:"mountain-1"})` 会把一块从 Minecraft 世界裁出的真实地形（128×128，局部坐标 x,z ∈ [0,127]，y 是真实高度，常在 60–130）预载为地形方块，**不要再用 `terrain()` 另造地形**。返回：
-- 场地摘要：地面高程范围、四边平均高度与下坡方向（`downhill`，视野开阔的一侧）、坡度分布、树木与水体覆盖、`flatCandidates`（平缓候选区，含高程范围）。
-- 高程图：色带 + 等高线（4 格一条，16 格加粗），红框为平缓候选区 F1…，坐标网格每 16 格。
+`voxel_start({..., site:"<名称或扫描文件>"})` 会把一块游戏里扫描来的地形（局部坐标 x∈[0,W)、z∈[0,D)，y 为真实高度）预载为地形方块，**不要再用 `terrain()` 另造地形**。返回场地摘要（高程、下坡方向 `downhill`、坡度分布、树木与水体、平缓候选区）和一张高程图。场地里可能有模组方块：它们只是地形，原样保留；你只能用原版方块建造。
 
-做法：
-1. **选址**：对照需求在图上选位置和朝向。例如舞台类建筑应建在坡面上、面向下坡方向、背靠山体；聚落和院落选平缓处。在设计说明里写出选址理由和建筑占地坐标。
-2. **读地形**：脚本里用 `siteY(x,z)`（原地面高度，不含树和水）和 `slopeAt(x,z)`（坡度）来算柱高、台基、台阶长度，**不要猜高度**。例如柱子 `bottom:"ground"` 会自动落地；平台高度可取 `siteY` 在占地范围的最大值 + 若干。
-3. **场地处理**（尽量少动土，顺应地形）：
-   - `b.clearVegetation({rect, margin})`：先清掉建筑占地内的树（整棵清除，不会留半截）。
-   - `b.grade({rect, y, blend})`：平整台地，外圈 `blend` 格自然过渡；`b.excavate` 只挖、`b.embank` 只填。
-   - `b.retainingWall({path, top})`：高差大的台地边缘用挡土墙，比一大片填方自然。
-   - 坡地上优先用**吊脚柱 / 舞台造 / 台基随坡跌落**，而不是把山削平。
-   - **靠山一侧要坐实，架空只在下坡一侧**：主殿后部（上坡侧）用 `grade`/`excavate` 切出一级台地，让地板贴近原地面（架空 ≤ 2–3 格，或用石台基），懸造柱网只出现在向下坡伸出的舞台/前部。整座建筑都架在高柱上，读起来就是「漂浮」，评委会重罚。可以对照东、西剖面图检查：后墙脚应当接近地面。
-   - 懸造柱网要有主次：舞台下最高、最密，本堂下随坡变短，直到在台地上消失。
-4. **检查 `site_integration`**（voxel_build 返回）：
-   - `cut` / `fill`：挖方、填方方块数，`earthworkPerFootprint` > 3 说明大挖大填。
-   - `changedPct`：地形改动面积占比。
-   - `trees.partial`：被建筑切成半截的树，**必须为 0**。有的话用 `clearVegetation` 清掉，或挪开建筑。
-5. 四视图和 beauty 图会自动只画建筑周边的地形。最后的 `voxel_finish` 另有一张整块场地的鸟瞰图。
+场地是给定的，不需要为它的属性（坡缓、高差小、位置平淡）辩护或补偿；要做好的是建筑**如何落在这块地上**。
 
-## 构图
+1. **选址**：用 `scanSite` 定量比较几个位置，不要目测。按建筑的需要给参数（主体尺寸、可选的正面附属体、`terrain:"slope"|"flat"`、`water:"prefer"` 临水、`drop` 附属体前沿净空），它返回按分数排序的候选，logs 里列出前几个。分数只是参考：需求对位置有明确要求时以需求为准。
+2. **读地形**：用 `siteY(x,z)`（原地面高度）和 `slopeAt(x,z)` 计算，不要猜高度。柱子 `bottom:"ground"` 会自动落地。
+3. **少动土，顺应地形**：
+   - 坡地上用退台（`terrace`：一级级挡土墙 + 种植台面）、阶梯式基座（`foundation({batter:true})`）、柱网（`hall` 的自动台基 / `stilts`）或挡土墙（`retainingWall`）落脚，不要把山削平，也不要砌一整块几层楼高的直墙台基（报 `tall_plinth`）。
+   - 平地上用台基、勒脚把建筑抬离地面一两格，交接处有收口（台阶、线脚）。
+   - `clearVegetation` 先清掉占地内的树，不要留下半截树。
+   - 靠近场地原有水面时，开挖不要挖穿岸边（会报 `fluid_leak` 的 breach）。
+4. **看 `site_integration`**：
+   - `earthworkPerFootprint` > 3 或 `maxCut` > 12 会报 `excessive_earthwork`。
+   - `trees.partial` 必须为 0。
+5. 成品图按建筑取景（`walls`/`hall` 的门或 `voxel_finish({yaw})` 决定正面）。`voxel_finish` 另有一张整块场地的鸟瞰图。
 
-- **场地留白适度**：地形范围一般只比建筑占地每边多出建筑尺寸的 20–35%，足以交代山坡、崖、植被的环境关系即可。场地过大，建筑在画面里就会变小，大片空地和地形剖面会抢戏。
-- 成品图按建筑本体取景，场地边缘的剖面（沙盘侧面）尽量不要是整面笔直的岩壁，可以让地形在边缘前稍稍下降、带一点起伏。
+## 水景与液体
+
+液体可以建：`pool`（方池、八角池、自然池塘）、`stream`（溪流、水渠，下坡自动跌水）、`moat`（护城河，可用岩浆）、`fountain`、`well`、`pier`（码头栈桥）、`boat`（船是实体）、`ship`（方块砌的大船）。
+- 自建的水在游戏里会流动：每格水的侧面和下方必须是实心方块或别的水，否则 `voxel_build` 报 `fluid_leak` 并给出漏点坐标。用这些 op 时池壁、池底已经做好；手工 `set("water")` 时自己围好。
+- 栅栏、楼梯、半砖、活板门、灯笼、锁链等可含水方块放进水里会自动 `waterlogged`，码头桩柱不会把水挖空。
+
+## 载具、悬浮物与机械
+
+- 在空中的整体（飞艇、浮空岛、吊着的船）放进 `b.aloft(() => {...})`，悬空检查只要求它自成一体；部件之间必须面相接（吊索用 `rope`，它是面相接的阶梯线）。
+- 船身用 `hull`（不是 `ship`）：它有内部楼层，`levels[i].cells` 直接给 `floorplan({clip})` 分舱；`hull().at(s, w, y)` 按船长/船宽定位，船首尾、两舷对称的构件用它算坐标。
+- 气囊用 `envelope`，吊索从船身甲板边拉到 `bottomAt(s)`；推进器 `propeller`、管路 `pipe`、齿轮 `gear` 是机械感的主要来源，放在侧面、尾部这些看得见的位置，左右成对。
+- 比例：气囊通常比船身长、宽；吊舱/船身挂在气囊下方，两者之间留出能看见吊索的空隙（几格），不要贴死。
+
+## 构图与比例
+
+- 附属体（翼楼、门廊、钟楼、前院）和主体的比例比绝对尺寸更要紧：附属体明显从属于主体，不和主体抢体量。
+- 远看要有主次和通透感：重复构件（柱、窗、栏杆、城垛）间距均匀、不必加密；构件太密在成品图上会糊成一块。
 - 主体前方（视线方向）不要种高树挡住关键构件。
-- **尺度**：动手前用真实尺寸 ×2 换算成格数（1 格 ≈ 0.5 m）并写进设计说明，完工后在四视图上量一遍。附属体（翼廊、舞台）和主体的比例比绝对尺寸更要紧：舞台要是一个宽而深的平台，不能是夹在两翼之间的窄条。
-- `voxel_finish({yaw})`：成品图对准建筑正面、最有辨识度的一侧（如清水寺的舞台）。缺省时，场地任务从下坡一侧斜 45° 拍。
+- 围着庭院或贴着主体的连廊（拱廊、柱廊）用单坡顶 `roof({type:"shed", rise:<高的一侧>})` 靠在主体墙上，转角处两段单坡相交；不要每一段各起一个双坡顶。
+- `hall` / `stilts` 的屋顶与地板缺省值已按风格调好，一般只传材质类参数。
+- `voxel_finish({yaw})`：成品图对准建筑正面、最有辨识度的一侧。
 
 ## 材质与配色
 
-- `mix()` 只混**同一色调**的方块（如 `stone_bricks` + `mossy_stone_bricks`，或 `spruce_planks` + `stripped_spruce_wood`），变体占比 ≤ 20%。深浅差别大的组合（`oak_planks` + `birch_planks`）远看就是噪点。地板、墙面这类大平面宁可用单一材质。
-- 常用配色（按风格）：
-  - 日式寺社：屋面 `dark_oak`（最深的木色）；在渲染里 `dark_oak` 仍偏中褐，**桧皮葺/深褐近黑的屋面**请用 `deepslate_tile` 或 `blackstone` 作屋面主材、`dark_oak` 作封檐和翼角；柱与贯用 `stripped_spruce_log` / `spruce`；白壁 `white_concrete` / `calcite`；朱漆 `red_concrete`（鲜）/ `red_terracotta`（暗）/ `mangrove_planks`；石基 `stone_bricks` / `polished_andesite`。
-  - 中式殿阁：屋面 `deepslate_tile` / `mud_brick`；朱柱 `red_concrete` / `crimson_planks`；金黄点缀 `gold_block` / `yellow_terracotta`。
-  - 欧式中世纪：`cobblestone` / `stone_bricks` 墙基，`oak` / `spruce` 木框 + `white_terracotta` 填充，屋面 `spruce` / `deepslate_tile`。
-- 点缀色要放在**阳光能照到、视线正对**的地方（立面柱子、栏杆、檐口外沿），不要只放在深檐下面。
-
-## 构件技巧
-
-- 细的横向构件（贯、檩、栏杆扶手）用 `_slab` 更通透；粗的承重构件用 `_log` / `stripped_*_log`，也可以用 size:2 的粗柱。
-- 格构不宜过密，否则远看像实心木箱。层距一般 4–6 格，并确认透过格构能看见后面的柱子。
-- 屋檐三件套：`overhang` 深出檐 + `fascia` 檐口线 + 墙顶下方的 `corbels`。再加 `rafters:true` 椽子，檐下更有层次。
-- **东亚屋顶一定要设 `style`（举折）**：`japanese`（日式寺社）/ `tang`、`song`（舒展）/ `ming`、`qing`（高耸）。屋面会由缓到陡连续变化，不再是一个斜面；再配 `cornerLift:1~3` 起翘翼角。
-- 栏杆用 `style:"balustrade"`（有望柱和扶手），柱子加 `base` 础石，大面积地板用 `pattern` 做铺向或镶边，斗栱用 `corbels({style:"bracket", every:3~5})`。
-- 地形先用函数塑形，默认的自动材质会处理草、土、岩的过渡，植被用 `forest` 撒。塑形要点：
-  - 用 `fbm(x,z,scale)` 加起伏，别让平台是一块完全平整的方块。
-  - 用 `smoothstep` 把坡顶、坡脚做圆，避免直角转折。
-  - 大体块两侧也要有高差变化（山谷、山脊），而不是笔直的剖面。
+- `mix()` 只混**同一色调**的方块，变体占比 ≤ 20%。地板、墙面这类大平面宁可用单一材质，再用 `weather` 加少量同色系变体。
+- 灯笼、萤石、海晶灯、点亮的红石灯/铜灯在渲染里自发光，檐下、门口、室内的光源会被看见。
+- 墙面与屋面、柱与墙要拉开明度：浅墙深顶、深柱浅墙是最稳的组合。`dark_oak` 在渲染里偏中褐，想要近黑屋面用 `blackstone` / `deepslate_tile`（日式预设的 `hiwada`）。
+- 风格配色要点见 `materials.md`；各预设已给出一套可用的默认值。
 
 ## 常见坑
 
-- 方块用原版 1.21 id（`spruce_planks`、`dark_oak_stairs`、`stripped_spruce_log`）。拼错时 issues 会给出候选。
-- 楼梯、原木、门的朝向由原语自动设置；手动 `set` 时自己传 `{facing:"east"}` 等。
-- 先建地形，再建依赖地面的东西。`bottom:"ground"` 的柱子会插入地面 1 格。
-- 大面积重复结构用循环或 `repeat`/`symmetric`，不要复制粘贴。
-- 方块上限 40 万个，脚本执行超时 20 秒。
+- 方块用原版 1.21 id；拼错时 issues 会给出候选。
+- 楼梯、原木、门的朝向由原语自动设置；手动 `set` 时自己传 `{facing:"east"}` 等。`door` 的 `facing` 是门朝外的方向。
+- 先有地面，再建依赖地面的东西。`bottom:"ground"` 的柱子会插入地面 1 格。
+- `hall` 的 `y` 是室内地面（地板在 y-1）；与它相接的平台 `stilts({top: y-1})`，地板才齐平。
+- 多边形 `walls` 的 `door.edge` / `windows.skip` 是边的下标：先 `b.footprint(fp).edges` 看每条边的朝向 `out` 再选。
+- 方块上限 40 万个，脚本执行超时 20 秒（`scanSite` 很快，可以放心调用）。
+
+## 读图须知
+
+- 合图四格：
+  - FRONT：从南往北看，横轴 x。
+  - SIDE：从东往西看，横轴 z，向右递减。
+  - TOP：北在上，横轴 x，纵轴 z 向下递增。
+  - PERSPECTIVE：从东南俯视。
+- 正交图刻度是**方块坐标**，可直接对照脚本里的数字。坐标系：+x=东，+z=南，+y=上。

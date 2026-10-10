@@ -10,7 +10,23 @@ const WOODS = ["oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangro
 const woodOf = (name: string) => WOODS.filter(w => name.startsWith(w + "_")).sort((a, b) => b.length - a.length)[0] ?? "oak";
 const planks = (w: string) => (w === "bamboo" ? "bamboo_planks" : `${w}_planks`);
 
+/** 实体（船等）在渲染时临时占一个格：名字 voxelcraft_entity:<id>，rotation=16 向，dy=竖直偏移（像素） */
+export const ENTITY_NS = "voxelcraft_entity:";
+function mobShape(id: string, props: Props): RawQuad[] {
+  const yaw = Number(props.rotation ?? 0) * 22.5, dy = Number(props.dy ?? 0), m = { y: yaw };
+  const box = (a: number[], c: number[], tex: string) => boxQuads([a[0], a[1] + dy, a[2]], [c[0], c[1] + dy, c[2]], all(tex), undefined, m);
+  if (/_(chest_)?(boat|raft)$/.test(id)) {
+    const t = planks(woodOf(id));
+    const q = [box([-2, 0, -6], [18, 2, 22], t), box([-2, 2, -6], [0, 7, 22], t), box([16, 2, -6], [18, 7, 22], t), box([0, 2, -6], [16, 7, -4], t), box([0, 2, 20], [16, 7, 22], t)].flat();
+    if (id.includes("chest")) q.push(...box([3, 2, 12], [13, 12, 20], "oak_planks"));
+    return q;
+  }
+  if (id === "armor_stand") return [box([7, 0, 7], [9, 22, 9], "oak_planks"), box([2, 22, 6], [14, 24, 10], "oak_planks"), box([4, 24, 4], [12, 32, 12], "smooth_stone")].flat();
+  return box([4, 0, 4], [12, 12, 12], "white_wool");
+}
+
 export function entityShape(name: string, props: Props): RawQuad[] | null {
+  if (name.startsWith(ENTITY_NS)) return mobShape(name.slice(ENTITY_NS.length), props);
   const f = props.facing ?? "north";
   // 挂墙类用 facing，立式（告示牌/旗帜/头颅）用 16 向 rotation
   const yaw = props.facing ? Y[props.facing] : Number(props.rotation ?? 0) * 22.5;

@@ -1,4 +1,4 @@
-// 汇总一次基准运行：评委分数（中位数）+ 自动指标 + 地形融合指标 + 会话开销 → summary.json，并追加到 bench/HISTORY.md
+// 汇总一次基准运行：评委的定性评价（优点 / 问题）为主，分数（中位数）仅作参考 + 自动指标 + 地形融合指标 + 会话开销 → summary.json，并追加到 bench/HISTORY.md
 //   node scripts/bench-report.mjs <运行目录> <标签> [任务 id]（缺省为旧版平地清水寺）
 import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
@@ -11,7 +11,7 @@ const run = readdirSync(out).filter(d => d.startsWith(`${task.name}-`)).map(d =>
 
 // 各评委的 JSON；每项取中位数（3 位评委时抗离群），strengths/weaknesses 取总分居中的那位
 const judges = [];
-for (const f of ["judge.json", "judge-1.json", "judge-2.json", "judge-3.json"]) {
+for (const f of ["judge.json", ...Array.from({ length: 9 }, (_, i) => `judge-${i + 1}.json`)]) {
   try {
     const j = JSON.parse(read(join(out, f)));
     const blocks = [...String(j.result).matchAll(/```json\s*([\s\S]*?)```/g)];
@@ -23,7 +23,11 @@ const median = xs => { const s = [...xs].sort((a, b) => a - b), n = s.length; re
 let judge = null;
 if (judges.length) {
   const byTotal = [...judges].sort((a, b) => a.total - b.total), mid = byTotal[Math.floor((byTotal.length - 1) / 2)];
-  judge = { ...mid, ...Object.fromEntries(KEYS.map(k => [k, +median(judges.map(j => +j[k] || 0)).toFixed(1)])), n: judges.length, each: judges.map(j => j.total) };
+  // 定性评价合并所有评委（去重），居中那位排在前面
+  const uniq = xs => [...new Set(xs.filter(Boolean))];
+  const strengths = uniq([...(mid.strengths ?? []), ...judges.flatMap(j => j.strengths ?? [])]);
+  const weaknesses = uniq([...(mid.weaknesses ?? []), ...judges.flatMap(j => j.weaknesses ?? [])]);
+  judge = { ...mid, strengths, weaknesses, one_lines: judges.map(j => j.one_line).filter(Boolean), ...Object.fromEntries(KEYS.map(k => [k, +median(judges.map(j => +j[k] || 0)).toFixed(1)])), n: judges.length, each: judges.map(j => j.total) };
 }
 
 let session = {};
@@ -45,7 +49,7 @@ if (run) {
   const last = iters.length ? JSON.parse(read(join(run, iters[iters.length - 1], "build.json")) ?? "null") : null;
   if (last) {
     const a = last.analysis;
-    auto = { blocks: a.blockCount, building: a.building?.size, floating: a.floating.blocks, pillars: a.pillars.count, ungrounded: a.pillars.ungrounded, issues: last.issues.length, symmetry_x: a.symmetry.x };
+    auto = { blocks: a.blockCount, building: a.building?.size, floating: a.floating.blocks, pillars: a.pillars.count, ungrounded: a.pillars.ungrounded, issues: last.issues.length, symmetry_x: a.symmetry.x, fluids: a.fluids ? { built: a.fluids.built, leaks: a.fluids.leaks, breaches: a.fluids.breaches } : undefined };
     if (a.site) { site = { ...a.site }; delete site.ops; }
   }
 }
@@ -61,11 +65,13 @@ if (!readFileSync(hist, "utf8").includes(`## ${basename(out)}\n`)) appendFileSyn
 ## ${basename(out)}
 
 - **任务**：${task.title}
-- **评分**：${s}
-- **评委一句话**：${judge?.one_line ?? "-"}
-- **主要问题**：${(judge?.weaknesses ?? []).slice(0, 4).join("；") || "-"}
-- **自动指标**：${auto ? `方块 ${auto.blocks}，建筑 ${auto.building?.join("×")}，悬空 ${auto.floating}，柱 ${auto.pillars}（未落地 ${auto.ungrounded}），issues ${auto.issues}` : "-"}${siteLine}
+- **评委总评**：${judge?.one_lines?.join(" / ") || "-"}
+- **优点**：${(judge?.strengths ?? []).slice(0, 4).join("；") || "-"}
+- **主要问题**：${(judge?.weaknesses ?? []).slice(0, 5).join("；") || "-"}
+- **参考分**：${s}
+- **自动指标**：${auto ? `方块 ${auto.blocks}，建筑 ${auto.building?.join("×")}，悬空 ${auto.floating}，柱 ${auto.pillars}（未落地 ${auto.ungrounded}），issues ${auto.issues}${auto.fluids ? `，液体 ${auto.fluids.built} 格（漏点 ${auto.fluids.leaks}、挖穿岸 ${auto.fluids.breaches}）` : ""}` : "-"}${siteLine}
 - **过程**：迭代 ${result?.iterations ?? "-"}，脚本失败 ${result?.failures ?? "-"}，自评 ${result?.self_score ?? "-"}，${session.turns ?? "?"} 轮 / ${session.minutes ?? "?"} 分钟 / $${session.cost_usd?.toFixed?.(2) ?? "?"}；工具 ${Object.entries(tools).map(([k, v]) => `${k.replace("voxel_", "")}×${v}`).join(" ") || "-"}
 - **builder 自述**：${result?.summary ?? "-"}
 ${run && existsSync(join(run, "final.jpg")) ? `\n![final](${rel(join(run, "final.jpg"))})\n` : ""}`);
-console.log(JSON.stringify(summary, null, 1));
+// 只打印一行（完整数据在 summary.json），避免把大段 JSON 回传给调用方
+console.log(`SCORE ${taskId} ${tag} total=${judge?.total ?? "-"} ${Object.keys(task.keys).map(k => `${k}=${judge?.[k] ?? "-"}`).join(" ")} judges=${judge?.each?.join("/") ?? "-"} iter=${result?.iterations ?? "-"} cost=$${session.cost_usd?.toFixed?.(2) ?? "?"} min=${session.minutes ?? "?"} dir=${relative(root, out)}`);

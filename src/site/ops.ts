@@ -2,7 +2,8 @@
 // 所有改动都记在 b.siteLog 里，供融合指标（analyze/site.ts）统计挖填量。
 import { parseState } from "../core/state.js";
 import type { Builder, Rect, V2 } from "../dsl/builder.js";
-import { isNaturalGround, type SiteData } from "./site.js";
+import type { SiteData } from "./site.js";
+import { isNaturalGround, isPlant } from "./classify.js";
 import { isLeaf, isLog, segmentTrees } from "./trees.js";
 import { key, unkey } from "../core/world.js";
 
@@ -11,8 +12,6 @@ export interface SiteState { data: SiteData; W: number; D: number; ops: { op: st
 type B = Builder & { site?: SiteState };
 
 const nameOf = (s: string | null) => (s ? parseState(s).name : "air");
-const isVeg = (n: string) => /(_log|_wood|_leaves|bee_nest|vine|cocoa|mangrove_roots)$/.test(n);
-const isPlant = (n: string) => !isNaturalGround(n) && !isVeg(n) && n !== "water" && n !== "air";
 
 /** 原始地面高度（场地外取最近的边缘） */
 export function siteY(s: SiteState, x: number, z: number): number {
@@ -89,8 +88,12 @@ export function reshape(b: B, o: ReshapeOptions, mode: "both" | "cut" | "fill", 
         if (y > from) fill++;
         b.set([x, y, z], y === to ? top : sub);
       }
-      // 挖方后露出的新地表：原来的下层方块换成地表材质
-      if (to < from) b.set([x, to, z], top);
+      // 挖方后露出的新地表：原来的下层方块换成地表材质。场地只是一层薄壳，挖得比壳深时新地表下面是空的：
+      // 补上几格下层（否则基座、柱子找不到地面，会一路落到世界底部）
+      if (to < from) {
+        b.set([x, to, z], top);
+        for (let y = to - 1; y >= to - 3; y--) if (!b.get([x, y, z])) b.set([x, y, z], slope >= 3 ? sub : y >= to - 1 ? "dirt" : "stone");
+      }
     }
   });
   b.site?.ops.push({ op, cut, fill });
@@ -120,6 +123,29 @@ export function clearVegetation(b: B, o: { rect: Rect; margin?: number; plants?:
       if (bx < x1 - m || bx > x2 + m || bz < z1 - m || bz > z2 + m) continue;
       for (const k of [...t.logs, ...t.leaves]) { b.set(unkey(k), null); removed++; }
       trees++;
+    }
+    // 树叶枯落（与游戏规则一致）：沿树叶离最近原木超过 6 格的叶子会自己掉光——清掉邻树后残留在半空的叶团一并清除。
+    // 只处理离扫描窗口边缘 ≥ 6 格的叶子（更外面的原木没扫到，无从判断）
+    if (trees) {
+      const dist = new Map<number, number>(), q: number[] = [], alive = (k: number) => b.get(unkey(k)) !== null;
+      for (const [k, n] of veg) if (isLog(n) && alive(k)) { dist.set(k, 0); q.push(k); }
+      for (let i = 0; i < q.length; i++) {
+        const d = dist.get(q[i])!;
+        if (d >= 6) continue;
+        const [x, y, z] = unkey(q[i]);
+        for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+          const nk = key(x + dx, y + dy, z + dz), n = veg.get(nk);
+          if (n && isLeaf(n) && !dist.has(nk) && alive(nk)) { dist.set(nk, d + 1); q.push(nk); }
+        }
+      }
+      const e = R - 6;
+      for (const [k, n] of veg) {
+        if (!isLeaf(n) || dist.has(k) || !alive(k)) continue;
+        const [x, y, z] = unkey(k);
+        if (x < x1 - m - e || x > x2 + m + e || z < z1 - m - e || z > z2 + m + e) continue;
+        if (b.get([x, y, z])!.includes("persistent=true")) continue;
+        b.set([x, y, z], null); removed++;
+      }
     }
     if (o.plants !== false) for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) {
       const g = currentGround(b, x, z);

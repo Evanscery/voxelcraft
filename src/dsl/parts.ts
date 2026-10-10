@@ -34,7 +34,7 @@ export function buildBridge(b: B, o: BridgeOptions) {
   if (ax !== cx && az !== cz) { b.issue("bad_bridge", "bridge 的 from/to 需要轴对齐"); return null; }
   const alongX = az === cz, sgn = Math.sign(alongX ? cx - ax : cz - az) || 1;
   const L = Math.abs(alongX ? cx - ax : cz - az), W = Math.max(1, o.width ?? 3), hw = Math.floor((W - 1) / 2);
-  const mat = roofMaterial(b, o.material ?? "spruce"), body = o.body ?? mat.full, thick = Math.max(1, o.thickness ?? 2);
+  const mat = roofMaterial(b, o.material ?? b.st.wood), body = o.body ?? mat.full, thick = Math.max(1, o.thickness ?? 2);
   const rise = o.rise ?? Math.max(1, Math.round(L / 5));
   // 从桥中央（缓）向桥头（陡）量：高度 = rise − 剖面高度
   const half = Math.ceil(L / 2) + 1;

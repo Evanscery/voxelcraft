@@ -10,6 +10,8 @@ import { BuildLimitError, scriptLine } from "../dsl/builder.js";
 import { analyze } from "../analyze/checks.js";
 import { siteGrid, siteMetrics } from "../analyze/site.js";
 import { loadSite } from "../site/site.js";
+import { diffExport } from "../blueprint/export.js";
+import { VoxelWorld } from "../core/world.js";
 
 const [scriptPath, outDir] = process.argv.slice(2);
 const src = readFileSync(scriptPath, "utf8")
@@ -18,7 +20,8 @@ const src = readFileSync(scriptPath, "utf8")
 
 const b = new Dsl({ isKnown: isKnownBlock, suggest: n => suggestBlocks(n), domain: n => (texturesAvailable() ? propDomain(n) : null) });
 // 场地：先预载真实地形（标为地形方块），脚本在其上建造
-if (process.env.VC_SITE) b.loadSite(loadSite(process.env.VC_SITE));
+const siteData = process.env.VC_SITE ? loadSite(process.env.VC_SITE) : null;
+if (siteData) b.loadSite(siteData);
 const t0 = Date.now();
 let fatal: { message: string; line?: number } | null = null;
 const context = vm.createContext({
@@ -26,6 +29,7 @@ const context = vm.createContext({
   // 常用工具也作为全局函数，省去 b. 前缀（脚本里常被直接调用）
   range: b.range.bind(b), mix: b.mix.bind(b), noise: b.noise.bind(b), rand: b.rand.bind(b), log: b.log.bind(b), groundY: b.groundY.bind(b),
   siteY: (x: number, z: number) => b.siteY(x, z), slopeAt: (x: number, z: number, r?: number) => b.slopeAt(x, z, r),
+  scanSite: (o: any) => b.scanSite(o),
   fbm: b.fbm.bind(b), smoothstep: b.smoothstep.bind(b), lerp: b.lerp.bind(b), clamp: b.clamp.bind(b),
   console: { log: (...a: unknown[]) => b.log(...a), warn: (...a: unknown[]) => b.log(...a), error: (...a: unknown[]) => b.log(...a) },
 });
@@ -39,8 +43,16 @@ try {
 b.world.finalize();
 const execMs = Date.now() - t0;
 const model = b.world.toModel();
+if (siteData?.model.colors) model.colors = siteData.model.colors;
+if (b.meta.entities.length) model.entities = b.meta.entities;
 writeFileSync(join(outDir, "model.json"), JSON.stringify(model));
+// 蓝图导出用的 diff（相对场地扫描），世界原点 = 场地局部 (0,0) 的世界坐标
+const exp = diffExport(b.world, siteData ? VoxelWorld.fromModel(siteData.model) : null, siteData ? [siteData.source.world[0], 0, siteData.source.world[1]] : [0, 0, 0], b.meta.entities);
+writeFileSync(join(outDir, "export.json"), JSON.stringify(exp));
 const analysis = analyze(b), site = siteMetrics(b);
+// 构建后的整体性问题（与脚本行号无关）
+if (site && (site.earthworkPerFootprint > 3 || site.maxCut > 12)) b.issues.push({ type: "excessive_earthwork", message: `挖填过大：cut ${site.cut} / fill ${site.fill}，最大挖深 ${site.maxCut}，每占地 ${site.earthworkPerFootprint}（>3 即大挖大填）。坡地上让建筑顺坡落脚（分台、阶梯式基座、柱网/stilts、挡土墙），不要把山削平` });
+for (const r of analysis.interior?.rooms ?? []) if (!r.reachable) b.issues.push({ type: "room_unreachable", message: `房间 ${r.name}（${r.use}）从外面走不进去：检查外墙门（facade 的 door 开间）或房间之间的共用墙（floorplan 自动开门洞需共用墙段 ≥ 3 格）` });
 const report = { fatal, issues: b.issues, logs: b.logs, notes: b.meta.notes, execMs, analysis: site ? { ...analysis, site, siteGrid: siteGrid(b) } : analysis };
 writeFileSync(join(outDir, "build.json"), JSON.stringify(report, null, 1));
 process.exit(0);

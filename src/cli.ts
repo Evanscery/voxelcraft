@@ -1,6 +1,8 @@
 // 开发用命令行：
 //   node dist/cli.js build <script.js> <outDir>          执行脚本 → model.json + build.json
 //   node dist/cli.js render <model.json> <out.jpg> [sheet|beauty|single] [view]
+//   node dist/cli.js scan <worldDir|blueprint> <out.scan.json.gz> [rect] [name]   游戏扫描 → scan@1
+//   node dist/cli.js export <runDir|export.json> <outDir> [base]  导出蓝图（litematic/schem/nbt/blueprint）
 //   node dist/cli.js textures                            下载原版贴图
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { runScript } from "./runner/sandbox.js";
@@ -28,17 +30,36 @@ if (cmd === "build") {
   writeFileSync(catalogPath(), JSON.stringify(c));
   writeFileSync(a ?? "skills/voxel-build/materials.md", catalogMarkdown(c) + "\n");
   console.log(`✓ ${c.entries.length} blocks → ${a ?? "skills/voxel-build/materials.md"}`);
-} else if (cmd === "site") {
-  // node dist/cli.js site <worldDir> <x0,z0,x1,z1> <out.site.json.gz> [name]
-  const { extractSite, saveSite, siteSummary } = await import("./site/site.js");
-  const [x0, z0, x1, z1] = b.split(",").map(Number);
-  const out = kind, name = view ?? "site";
-  let gen: any = {};
-  try { gen = JSON.parse(readFileSync(`${a}/site-gen.json`, "utf8")); } catch { /* 无生成记录 */ }
-  const site = extractSite(`${a}/world/region`, [[x0, z0], [x1, z1]], { name, version: gen.version ?? "1.21.1", seed: gen.seed, biome: gen.biome });
-  saveSite(site, out);
-  console.log(JSON.stringify(siteSummary(site), null, 1));
-  console.log(`✓ ${out} blocks=${site.model.count}`);
+} else if (cmd === "scan") {
+  // 游戏扫描 → voxelcraft-scan@1
+  //   node dist/cli.js scan <worldDir> <out.scan.json.gz> <x0,z0,x1,z1> [name]     读存档 .mca（无需 mod）
+  //   node dist/cli.js scan <file.litematic|.schem|.nbt|.blueprint> <out.scan.json.gz> [name]   读游戏内保存的蓝图
+  const { existsSync } = await import("node:fs");
+  const { scanToBuffer } = await import("./scan/format.js");
+  const { formatForFile } = await import("./blueprint/registry.js");
+  const { deriveSite, siteSummary } = await import("./site/site.js");
+  const fmt = formatForFile(a);
+  let vol;
+  if (fmt?.read) vol = fmt.read(readFileSync(a), { name: kind === "sheet" ? undefined : kind });
+  else {
+    const { scanAnvil } = await import("./scan/anvil.js");
+    const [x0, z0, x1, z1] = kind.split(",").map(Number);
+    const regionDir = existsSync(`${a}/region`) ? `${a}/region` : `${a}/world/region`;
+    let gen: any = {};
+    try { gen = JSON.parse(readFileSync(`${a}/site-gen.json`, "utf8")); } catch { /* 无生成记录 */ }
+    vol = scanAnvil(regionDir, [[x0, z0], [x1, z1]], { name: view ?? "site", version: gen.version ?? "1.21.1", seed: gen.seed, biome: gen.biome });
+  }
+  writeFileSync(b, scanToBuffer(vol, b.endsWith(".gz")));
+  console.log(JSON.stringify(siteSummary(deriveSite(vol)), null, 1));
+  console.log(`✓ ${b} size=${vol.meta.size.join("×")} palette=${vol.palette.length}`);
+} else if (cmd === "export") {
+  // node dist/cli.js export <runDir|export.json> <outDir> [base]   → base.litematic/.schem/.nbt/.blueprint + base-materials.json
+  const { existsSync, statSync } = await import("node:fs");
+  const { writeAll } = await import("./blueprint/export.js");
+  const src = existsSync(a) && statSync(a).isDirectory() ? [`${a}/final-export.json`, `${a}/export.json`].find(f => existsSync(f))! : a;
+  mkdirSync(b, { recursive: true });
+  const r = writeAll(JSON.parse(readFileSync(src, "utf8")), b, kind === "sheet" ? "final" : kind);
+  console.log(JSON.stringify(r, null, 1));
 } else if (cmd === "brief") {
   // node dist/cli.js brief <site.json.gz> <out.jpg>
   const { loadSite, siteSummary } = await import("./site/site.js");

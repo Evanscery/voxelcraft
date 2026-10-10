@@ -8,7 +8,7 @@ function run(blocks: [number, number, number, string][]) {
   const palette = [...new Set(blocks.map(b => b[3]))];
   const a = buildAtlas(palette);
   const m = mesh({ xyz: new Int16Array(blocks.flatMap(b => b.slice(0, 3) as number[])), pal: new Uint16Array(blocks.map(b => palette.indexOf(b[3]))), specs: a.specs, tiles: a.tiles, atlasSize: a.atlasSize });
-  const faces = (l: keyof typeof m) => m[l].index.length / 6;
+  const faces = (l: "opaque" | "cutout" | "translucent" | "glow") => m[l].index.length / 6;
   return { m, a, faces, palette };
 }
 
@@ -42,5 +42,16 @@ describe("mesher", () => {
   });
   it("告示牌等方块实体有近似几何，不会是空的", () => {
     expect(run([[0, 0, 0, "oak_sign[rotation=4]"]]).faces("opaque")).toBeGreaterThan(6);
+  });
+});
+
+describe("发光方块", () => {
+  it("灯、萤石进 glow 层（不做 AO）并登记点光；熄灭的红石灯不发光", () => {
+    const { m, a, palette } = run([[0, 0, 0, "glowstone"], [1, 0, 0, "stone"], [3, 0, 0, "lantern[hanging=true]"], [5, 0, 0, "redstone_lamp[lit=false]"]]);
+    expect(a.specs[palette.indexOf("glowstone")].glow).toBe(1);
+    expect(a.specs[palette.indexOf("redstone_lamp[lit=false]")].glow).toBeUndefined();
+    expect(m.glow.index.length).toBeGreaterThan(0);
+    expect(m.lights.length).toBe(8);
+    expect([...m.glow.color].every(c => c === 1)).toBe(true);
   });
 });

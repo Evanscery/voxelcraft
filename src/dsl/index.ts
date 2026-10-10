@@ -1,6 +1,6 @@
 // DSL 对外 API：在 Builder 核心之上提供建筑原语、地形、植被。
 import { blockInfo } from "../core/blocks.js";
-import { CW, DIR_VEC, type Dir, OPPOSITE, parseState, vecToDir } from "../core/state.js";
+import { DIR_VEC, type Dir, OPPOSITE, parseState, vecToDir } from "../core/state.js";
 import { Builder, type BlockArg, type PillarMeta, type Rect, type V2, type V3, type Validator } from "./builder.js";
 import { buildRoof, type RoofOptions } from "./roof.js";
 import { buildBridge, cliffProfile, type BridgeOptions, type CliffOptions } from "./parts.js";
@@ -8,6 +8,18 @@ import { profile, type ProfileOptions } from "./profile.js";
 import { unkey, VoxelWorld } from "../core/world.js";
 import type { SiteData } from "../site/site.js";
 import { clearVegetation, reshape, retainingWall, siteY, slopeAt, type ReshapeOptions, type SiteState } from "../site/ops.js";
+import { band, facade, stairs, weather, type BandOptions, type FacadeOptions, type StairOptions, type WeatherOptions } from "./facade.js";
+import { gridLine, hall, stilts, type HallOptions, type StiltsOptions } from "./hall.js";
+import { floorplan, furnish, stairwell, type FloorplanOptions, type FurnishOptions, type StairwellOptions } from "./interior.js";
+import { scanSite, type ScanOptions } from "./sitescan.js";
+import { woodPart } from "./style.js";
+import { cells as shapeCells, regularPoly, ring as shapeRing, toShape, type Footprint } from "./shape.js";
+import { footprintInfo, ringPillars, ringRailing, terrace, walls, type TerraceOptions, type WallsOptions } from "./forms.js";
+import { portal, type PortalOptions } from "./western.js";
+import { arch, arcade, battlements, buttress, chimney, column, dome, dormer, ship, spiralStair, stoneBridge, timberFrame, tower, window, type ArcadeOptions, type ArchOptions, type BattlementOptions, type ButtressOptions, type ChimneyOptions, type ColumnOptions, type DomeOptions, type DormerOptions, type ShipOptions, type SpiralOptions, type StoneBridgeOptions, type TimberFrameOptions, type TowerOptions, type WindowOptions } from "./western.js";
+import { STYLES } from "./style.js";
+import { envelope, gear, hull, pipe, propeller, rope, type EnvelopeOptions, type GearOptions, type HullOptions, type PipeOptions, type PropellerOptions, type RopeOptions } from "./vehicle.js";
+import { boat, fountain, moat, pier, pool, stream, well, type BoatOptions, type FountainOptions, type MoatOptions, type PierOptions, type PoolOptions, type StreamOptions, type WellOptions } from "./water.js";
 
 export type { V2, V3, Rect, BlockArg };
 
@@ -44,6 +56,91 @@ export class Dsl extends Builder {
   clearVegetation(o: { rect: Rect; margin?: number; plants?: boolean }) { return clearVegetation(this, o); }
   /** 挡土墙：沿折线从地面砌到 top（常数或函数） */
   retainingWall(o: { path: V2[]; top: number | ((x: number, z: number) => number); block?: string; cap?: string }) { return retainingWall(this, o); }
+  /** 选址扫描：枚举主体 + 前方平台的位置与朝向，返回定量打分的候选（见 sitescan.ts） */
+  scanSite(o: ScanOptions) { return scanSite(this, o); }
+
+  // ================================================================ 组合构件 / 立面 / 室内
+  /** 木构殿堂：自动台基/柱网 + 回廊 + 开间立面 + 斗栱 + 入母屋（见 hall.ts） */
+  hall(o: HallOptions) { return hall(this, o); }
+  /** 懸造柱网 + 平台（见 hall.ts） */
+  stilts(o: StiltsOptions) { return stilts(this, o); }
+  /** 按开间组织的立面：柱、长押、各开间填充（白壁/板壁/格子/蔀戸/门/窗） */
+  facade(o: FacadeOptions) { return facade(this, o); }
+  /** 线脚：沿墙外侧的水平挑线（檐口、勒脚、腰线） */
+  band(o: BandOptions) { return band(this, o); }
+  /** 风化 / 纹理：按成簇噪声把方块换成同色系变体 */
+  weather(o: WeatherOptions) { return weather(this, o); }
+  /** 室内分隔：按用途划分房间、自动门洞、布置家具 */
+  floorplan(o: FloorplanOptions) { return floorplan(this, o); }
+  /** 按用途布置一个房间 */
+  furnish(o: FurnishOptions) { return furnish(this, o); }
+  /** 楼梯间：楼梯 + 上层楼板开洞 + 栏杆 */
+  stairwell(o: StairwellOptions) { return stairwell(this, o); }
+
+  // ================================================================ 多边形平面
+  /** 正多边形 footprint：center 中心、r 外接圆半径、sides 边数（8=八角、6=六角）；八角形四条边轴对齐，六角形南北两边水平 */
+  regular(center: V2, r: number, sides: number, rot?: number): Footprint { return { regular: { center, r, sides, rot } }; }
+  /** 圆形 footprint */
+  circle(center: V2, r: number): Footprint { return { circle: { center, r } }; }
+  /** footprint 信息：cells 全部格、ring 边界格、center、bbox、edges（每条边的中点/朝外方向/长度）、corners（顶点处的格） */
+  footprint(fp: Footprint) { return footprintInfo(fp); }
+  /** 沿多边形轮廓的围墙（角柱、每边开窗、在某条边开门、压顶） */
+  walls(o: WallsOptions) { return walls(this, o); }
+  /** 沿轮廓立柱（默认每个顶点一根；every 按弧长均布；inset 向内收） */
+  ringPillars(o: { fp: Footprint; top: number; bottom?: number | "ground"; block?: string; every?: number; base?: string; inset?: number }) { return ringPillars(this, o); }
+
+  // ================================================================ 通用 / 西式 / 奇幻构件
+  /** 风格预设名列表 */
+  styles() { return Object.keys(STYLES); }
+  /** 在墙上开拱洞（round/pointed/segmental/flat），可加拱圈 */
+  arch(o: ArchOptions) { return arch(this, o); }
+  /** 拱廊 */
+  arcade(o: ArcadeOptions) { return arcade(this, o); }
+  /** 开窗：glass/arched/pointed/rose/leaded/shutter/lattice */
+  window(o: WindowOptions) { return window(this, o); }
+  /** 柱式（柱础 + 柱身 + 柱头） */
+  column(o: ColumnOptions) { return column(this, o); }
+  /** 扶壁（可选飞扶壁） */
+  buttress(o: ButtressOptions) { return buttress(this, o); }
+  /** 城垛（沿 path 或 fp 一圈） */
+  battlements(o: BattlementOptions) { return battlements(this, o); }
+  /** 半木构墙 */
+  timberFrame(o: TimberFrameOptions) { return timberFrame(this, o); }
+  /** 烟囱 */
+  chimney(o: ChimneyOptions) { return chimney(this, o); }
+  /** 老虎窗（主屋顶之后调用） */
+  dormer(o: DormerOptions) { return dormer(this, o); }
+  /** 穹顶 / 洋葱顶 */
+  dome(o: DomeOptions) { return dome(this, o); }
+  /** 塔（多边形/圆形墙身 + 分层 + 锥顶/穹顶/洋葱顶/平顶城垛） */
+  tower(o: TowerOptions) { return tower(this, o); }
+  portal(o: PortalOptions) { return portal(this, o); }
+  /** 螺旋楼梯 */
+  spiralStair(o: SpiralOptions) { return spiralStair(this, o); }
+  /** 方块帆船 */
+  ship(o: ShipOptions) { return ship(this, o); }
+  hull(o: HullOptions) { return hull(this, o); }
+  envelope(o: EnvelopeOptions) { return envelope(this, o); }
+  propeller(o: PropellerOptions) { return propeller(this, o); }
+  gear(o: GearOptions) { return gear(this, o); }
+  pipe(o: PipeOptions) { return pipe(this, o); }
+  rope(o: RopeOptions) { return rope(this, o); }
+
+  // ================================================================ 水景与液体
+  /** 水池（fp 任意平面；natural 自然池塘）：池壁、池底、压顶，悬空处补到实地。fluid:"lava" 做岩浆池 */
+  pool(o: PoolOptions) { return pool(this, o); }
+  /** 溪流 / 水渠：沿 path 下行，水面只降不升，地面变低处自动跌水 */
+  stream(o: StreamOptions) { return stream(this, o); }
+  /** 护城河：围着 fp 一圈 */
+  moat(o: MoatOptions) { return moat(this, o); }
+  /** 多层喷泉 */
+  fountain(o: FountainOptions) { return fountain(this, o); }
+  /** 井（井栏 + 可选井亭） */
+  well(o: WellOptions) { return well(this, o); }
+  /** 码头 / 栈桥（桩柱插到水底） */
+  pier(o: PierOptions) { return pier(this, o); }
+  /** 船（实体），自动浮在水面 */
+  boat(o: BoatOptions) { return boat(this, o); }
 
   // ================================================================ 结构构件
   /**
@@ -51,7 +148,7 @@ export class Dsl extends Builder {
    * 原木类方块自动 axis=y；size=2 为 2×2 粗柱（at 为西北角）。
    */
   pillar(o: { at: V2; top: number; bottom?: number | "ground"; block?: string; size?: number; base?: string; baseHeight?: number }): PillarMeta {
-    const size = o.size ?? 1, block = o.block ?? "stripped_spruce_log";
+    const size = o.size ?? 1, block = o.block ?? this.st.post;
     const [x, z] = o.at;
     let bottom: number;
     if (o.bottom === undefined || o.bottom === "ground") {
@@ -70,6 +167,10 @@ export class Dsl extends Builder {
     for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) for (let y = bottom; y <= o.top; y++) {
       if (y <= baseTop) this.set([x + i, y, z + j], o.base!);
       else this.set([x + i, y, z + j], block, props);
+    }
+    // 粗柱落在起伏的地面上时，个别柱脚格下面可能是空的：把那一格的础石向下补到实地（最多 12 格）
+    if (grounded) for (let i = 0; i < size; i++) for (let j = 0; j < size; j++) {
+      for (let y = bottom - 1, n = 0; n < 12 && y > this.minY && this.isEmpty([x + i, y, z + j]); y--, n++) this.set([x + i, y, z + j], o.base ?? block, o.base ? undefined : props);
     }
     const w = this.toWorld(x, bottom, z);
     const meta = { x: w[0], z: w[2], bottom: w[1], top: w[1] + (o.top - bottom), size };
@@ -101,27 +202,39 @@ export class Dsl extends Builder {
   }
 
   /**
-   * 贯（穿枋）：在给定高度把柱网横向串起来。只连接该高度处存在的柱子，
-   * 所以坡地上低层的贯会自动变短。extend=贯头伸出柱外的长度。
+   * 贯（穿枋）：在给定高度把柱网横向串起来。只连接同一行里相邻、且在该高度都存在的两根柱子，
+   * 所以坡地上低层的贯会自动变短；clip（默认开）时整段会穿过山体的贯不放，贯头只伸进空中。
    */
-  tieBeams(o: { pillars: PillarMeta[]; levels: number[]; block?: string; extend?: number; dirs?: ("x" | "z")[] }) {
-    const block = o.block ?? "spruce_planks", ext = o.extend ?? 1, dirs = o.dirs ?? ["x", "z"];
+  tieBeams(o: { pillars: PillarMeta[]; levels: number[]; block?: string; extend?: number; dirs?: ("x" | "z")[]; clip?: boolean; thin?: boolean }) {
+    const block = o.block ?? woodPart(this.st.wood, "planks"), ext = o.extend ?? 1, dirs = o.dirs ?? ["x", "z"], clip = o.clip ?? true;
     // pillars 里的坐标是局部坐标（pillar() 的返回值）
     for (const y of o.levels) for (const dir of dirs) {
-      const rows = new Map<number, number[]>();
+      const rows = new Map<number, [number, number][]>();
       for (const p of o.pillars) {
         if (p.bottom > y || p.top < y) continue;
         const rowKey = dir === "x" ? p.z : p.x, pos = dir === "x" ? p.x : p.z;
-        for (let s = 0; s < p.size; s++) {
+        // thin：粗柱只在第一排串一道贯（不做成两道并排的厚带）
+        for (let s = 0; s < (o.thin ? 1 : p.size); s++) {
           if (!rows.has(rowKey + s)) rows.set(rowKey + s, []);
-          rows.get(rowKey + s)!.push(pos, pos + p.size - 1);
+          rows.get(rowKey + s)!.push([pos, pos + p.size - 1]);
         }
       }
-      for (const [row, ps] of rows) {
-        if (ps.length < 4) continue; // 至少两根柱
-        const a = Math.min(...ps) - ext, bb = Math.max(...ps) + ext;
-        if (dir === "x") this.beam([a, y, row], [bb, y, row], block, { onlyEmpty: true });
-        else this.beam([row, y, a], [row, y, bb], block, { onlyEmpty: true });
+      const at = (row: number, t: number): V3 => (dir === "x" ? [t, y, row] : [row, y, t]);
+      for (const [row, spans] of rows) {
+        if (spans.length < 2) continue; // 至少两根柱
+        spans.sort((a, c) => a[0] - c[0]);
+        const segs: [number, number][] = [];
+        for (let i = 0; i + 1 < spans.length; i++) segs.push([spans[i][1] + 1, spans[i + 1][0] - 1]);
+        for (const [a, c] of segs) {
+          if (clip) { let hit = false; for (let t = a; t <= c && !hit; t++) hit = this.isTerrainAt(at(row, t)); if (hit) continue; }
+          if (c >= a) this.beam(at(row, a), at(row, c), block, { onlyEmpty: true });
+        }
+        // 贯头：两端伸出 ext 格（只伸进空中）
+        for (const [from, sgn] of [[spans[0][0] - 1, -1], [spans[spans.length - 1][1] + 1, 1]] as const) for (let k = 0; k < ext; k++) {
+          const p = at(row, from + sgn * k);
+          if (!this.isEmpty(p)) break;
+          this.set(p, block, blockInfo(parseState(block).name).shape === "axis" ? { axis: dir } : undefined);
+        }
       }
     }
   }
@@ -129,7 +242,18 @@ export class Dsl extends Builder {
   /**
    * 平面（楼板/地板）。pattern 用 alt 方块做纹样：border 镶边、stripes-x/stripes-z 条纹（木地板的铺向）、checker 棋盘。
    */
-  floor(o: { rect: Rect; y: number; block: BlockArg; pattern?: "border" | "stripes-x" | "stripes-z" | "checker"; alt?: string; every?: number }) {
+  floor(o: { rect?: Rect; fp?: Footprint; y: number; block: BlockArg; pattern?: "border" | "stripes-x" | "stripes-z" | "checker"; alt?: string; every?: number }) {
+    if (o.fp && !o.rect) {
+      // 多边形楼板：border 镶边取边界格，条纹/棋盘按坐标
+      const sh = toShape(o.fp), cs = shapeCells(sh), edge = new Set(shapeRing(sh, cs).map(c => `${c[0]},${c[1]}`)), k = Math.max(1, o.every ?? (o.pattern === "checker" ? 1 : 2));
+      for (const [x, z] of cs) {
+        const alt = !!o.alt && (o.pattern === "border" ? edge.has(`${x},${z}`) : o.pattern === "stripes-x" ? ((z % (2 * k)) + 2 * k) % (2 * k) >= k
+          : o.pattern === "stripes-z" ? ((x % (2 * k)) + 2 * k) % (2 * k) >= k : o.pattern === "checker" ? (((Math.floor(x / k) + Math.floor(z / k)) % 2) + 2) % 2 === 1 : false);
+        this.set([x, o.y, z], alt ? o.alt! : o.block);
+      }
+      return;
+    }
+    if (!o.rect) throw new Error("floor 需要 rect 或 fp");
     const [[x1, z1], [x2, z2]] = norm(o.rect);
     if (!o.pattern || !o.alt) { this.fill([x1, o.y, z1], [x2, o.y, z2], o.block); return; }
     const k = Math.max(1, o.every ?? (o.pattern === "checker" ? 1 : 2));
@@ -142,44 +266,57 @@ export class Dsl extends Builder {
   }
 
   /**
-   * 沿折线的栏杆（折线各段需轴对齐）。block 默认云杉栅栏。
-   * style: fence 单层栅栏；balustrade 栅栏 + 台阶扶手 + 每 every 格一根望柱（远看清晰、有体量）；
+   * 沿折线的栏杆（折线各段需轴对齐）。block 默认取风格的 railing。
+   * style: fence 单层栅栏；balustrade 栅栏 + 横放原木扶手（2 格高）+ 每 every 格（默认 6）一根与扶手齐平的望柱；
    * parapet 实心矮墙（block 用整块或墙，cap 压顶）。
    */
   railing(o: { path: V2[]; y: number; block?: string; closed?: boolean; gaps?: V2[]; cap?: string; style?: "fence" | "balustrade" | "parapet"; post?: string; every?: number }) {
     const style = o.style ?? "fence";
-    const block = o.block ?? (style === "parapet" ? "stone_bricks" : "spruce_fence");
+    const block = o.block ?? (style === "parapet" ? this.st.masonry : this.st.railing);
     const wood = block.replace(/^minecraft:/, "").replace(/_(fence|wall|planks)$/, "");
     const known = (n: string) => this.v.isKnown(n);
-    const cap = o.cap ?? (style === "balustrade" ? [`${wood}_slab`, "spruce_slab"].find(known) : style === "parapet" ? [`${wood}_slab`, `${wood.replace(/s$/, "")}_slab`].find(known) : undefined);
+    const cap = o.cap ?? (style === "balustrade" ? [`stripped_${wood}_log`, `${wood}_slab`, "spruce_slab"].find(known) : style === "parapet" ? [`${wood}_slab`, `${wood.replace(/s$/, "")}_slab`].find(known) : undefined);
     const post = style === "balustrade" ? o.post ?? [`stripped_${wood}_log`, `${wood}_planks`, `${wood}_log`].find(known) ?? block : o.post;
-    const every = Math.max(2, o.every ?? 4);
+    // 望柱默认每 6 格一根：再密（尤其是点缀色的望柱）远看像一排城垛
+    const every = Math.max(2, o.every ?? (style === "balustrade" ? 6 : 4));
     const pts = o.closed ? [...o.path, o.path[0]] : o.path;
-    let run = 0;
     for (let i = 0; i + 1 < pts.length; i++) {
       const [a, c] = [pts[i], pts[i + 1]];
       const n = Math.max(Math.abs(c[0] - a[0]), Math.abs(c[1] - a[1]));
+      // 望柱在每段上均分（关于段中点对称），留口两侧各一根
+      const postAt = new Set(gridLine(0, n, every));
       for (let t = 0; t <= n; t++) {
         const x = Math.round(a[0] + ((c[0] - a[0]) * t) / (n || 1)), z = Math.round(a[1] + ((c[1] - a[1]) * t) / (n || 1));
-        if (o.gaps?.some(g => g[0] === x && g[1] === z)) { run = 0; continue; }
+        if (o.gaps?.some(g => g[0] === x && g[1] === z)) continue;
         if (t === 0 && i > 0) continue; // 折点只放一次
-        const isPost = post !== undefined && (run % every === 0 || t === n || t === 0);
-        run++;
-        const capProps = cap?.endsWith("_slab") ? { type: "bottom" } : undefined;
-        if (isPost) { this.set([x, o.y, z], post!, axisY(post!)); if (cap) this.set([x, o.y + 1, z], post!, axisY(post!)); if (cap) this.set([x, o.y + 2, z], cap, capProps); }
+        const nx = (d: number) => [Math.round(a[0] + ((c[0] - a[0]) * (t + d)) / (n || 1)), Math.round(a[1] + ((c[1] - a[1]) * (t + d)) / (n || 1))];
+        const byGap = !!o.gaps?.some(g => [nx(1), nx(-1)].some(p => p[0] === g[0] && p[1] === g[1]));
+        const isPost = post !== undefined && (postAt.has(t) || byGap);
+        // 扶手：半砖，或（balustrade 默认）顺着栏杆方向横放的去皮原木，栏杆 2 格高、远看是一道实在的木扶手，不是一条细线
+        const along = Math.abs(c[0] - a[0]) >= Math.abs(c[1] - a[1]) ? "x" : "z";
+        const capProps: Record<string, string> | undefined = cap?.endsWith("_slab") ? { type: "bottom" } : cap && /_log$|_wood$/.test(cap) ? { axis: along } : undefined;
+        // 望柱与扶手齐平：点缀色的望柱通高 2 格，扶手在望柱之间连续（凸出的方块远看像城垛）
+        if (isPost) { this.set([x, o.y, z], post!, axisY(post!)); if (cap) this.set([x, o.y + 1, z], post!, axisY(post!)); }
         else { this.set([x, o.y, z], block); if (cap) this.set([x, o.y + 1, z], cap, capProps); }
       }
     }
   }
 
   /** 平台：地板 + 可选外缘封边 + 周边栏杆（openings 处留口） */
-  deck(o: { rect: Rect; y: number; block: BlockArg; railing?: string | false; edge?: string; openings?: V2[] }) {
+  deck(o: { rect?: Rect; fp?: Footprint; y: number; block: BlockArg; pattern?: "border" | "stripes-x" | "stripes-z" | "checker"; alt?: string; every?: number; railing?: string | false; edge?: string; openings?: V2[]; cap?: string }) {
     this.floor(o);
+    if (o.fp && !o.rect) {
+      const sh = toShape(o.fp);
+      if (o.edge) for (const [x, z] of shapeRing(sh)) this.set([x, o.y - 1, z], o.edge);
+      if (o.railing !== false) ringRailing(this, { fp: o.fp, y: o.y + 1, block: o.railing ?? this.st.railing, cap: o.cap, openings: o.openings });
+      return;
+    }
+    if (!o.rect) throw new Error("deck 需要 rect 或 fp");
     const [[x1, z1], [x2, z2]] = norm(o.rect);
     if (o.edge) for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) {
       if (x === x1 || x === x2 || z === z1 || z === z2) this.set([x, o.y - 1, z], o.edge);
     }
-    if (o.railing !== false) this.railing({ path: [[x1, z1], [x2, z1], [x2, z2], [x1, z2]], closed: true, y: o.y + 1, block: o.railing ?? "spruce_fence", gaps: o.openings });
+    if (o.railing !== false) this.railing({ path: [[x1, z1], [x2, z1], [x2, z2], [x1, z2]], closed: true, y: o.y + 1, block: o.railing ?? this.st.railing, gaps: o.openings });
   }
 
   /**
@@ -201,7 +338,7 @@ export class Dsl extends Builder {
       const w = o.windows, off = w.offset ?? Math.floor(w.every / 2);
       for (let t = off; t + w.width - 1 <= n - 1; t += w.every) {
         if (t < 1) continue;
-        for (let i = 0; i < w.width; i++) for (let y = o.y + w.sill; y < o.y + w.sill + w.height; y++) this.set(P(t + i, y), w.block ?? "glass_pane");
+        for (let i = 0; i < w.width; i++) for (let y = o.y + w.sill; y < o.y + w.sill + w.height; y++) this.set(P(t + i, y), w.block ?? this.st.glass);
       }
     }
     if (o.frame) {
@@ -234,7 +371,7 @@ export class Dsl extends Builder {
 
   /** 两格高的门（自动放上下两半）。facing = 门朝外的方向 */
   door(o: { at: V3; facing: Dir; block?: string; hinge?: "left" | "right" }) {
-    const block = o.block ?? "spruce_door";
+    const block = o.block ?? this.st.door;
     const [x, y, z] = o.at;
     // MC 门的 facing 指向「推门进去的方向」，外侧在其反方向；这里用「朝外」更直观
     const f = OPPOSITE[o.facing];
@@ -242,15 +379,8 @@ export class Dsl extends Builder {
     this.set([x, y + 1, z], block, { facing: f, half: "upper", hinge: o.hinge ?? "left" });
   }
 
-  /** 楼梯：从 from 开始朝 dir 方向每格升 1，width 向右侧扩展；solid 时下方填实 */
-  stairs(o: { from: V3; dir: Dir; steps: number; width?: number; block: string; solid?: string }) {
-    const [dx, dz] = DIR_VEC[o.dir], [rx, rz] = DIR_VEC[CW[o.dir]];
-    for (let i = 0; i < o.steps; i++) for (let w = 0; w < (o.width ?? 1); w++) {
-      const x = o.from[0] + dx * i + rx * w, z = o.from[2] + dz * i + rz * w, y = o.from[1] + i;
-      this.set([x, y, z], o.block, { facing: o.dir, half: "bottom" });
-      if (o.solid) for (let yy = o.from[1]; yy < y; yy++) this.set([x, yy, z], o.solid);
-    }
-  }
+  /** 楼梯：从 from 朝 dir 每格升 1，width 向右扩展，solid 填实下方；railing 两侧栏杆 + 端柱 + 雕饰侧帮（见 facade.ts） */
+  stairs(o: StairOptions) { return stairs(this, o); }
 
   /**
    * 斗栱/挑檐托架：沿矩形外周、从墙线向外逐层挑出倒置楼梯，承托屋檐。
@@ -264,8 +394,10 @@ export class Dsl extends Builder {
     ];
     for (const { dir, pts } of sides) {
       const [dx, dz] = DIR_VEC[dir];
+      // 每边按 every 均分（关于中点对称，与 facade 的柱位一致）
+      const at = new Set(every > 1 ? gridLine(0, pts.length - 1, every) : pts.map((_, i) => i));
       pts.forEach(([x, z], i) => {
-        if (i % every !== 0 && i !== pts.length - 1) return;
+        if (!at.has(i)) return;
         for (let d = 1; d <= depth; d++) {
           // 第 d 层挑出 d 格、升高 d-1 格；楼梯倒置、背面朝外，下沿形成阶梯状托架
           this.set([x + dx * d, o.y + d - 1, z + dz * d], o.block, { facing: OPPOSITE[dir], half: "top" });
@@ -284,7 +416,7 @@ export class Dsl extends Builder {
   }
 
   /** 拱桥（举折曲线：两端陡、中央缓），详见 dsl-reference.md */
-  bridge(o: BridgeOptions) { return buildBridge(this, o); }
+  bridge(o: BridgeOptions | (StoneBridgeOptions & { kind: "stone_arch" })) { return "kind" in o && o.kind === "stone_arch" ? stoneBridge(this, o) : buildBridge(this, o as BridgeOptions); }
 
   /** 分段曲线（举折）：返回 {segs, heights, total}，可用于任何「由缓到陡」的剖面 */
   profile(o: ProfileOptions) { return profile(o); }
@@ -295,12 +427,52 @@ export class Dsl extends Builder {
   /** 屋顶（gable 双坡 / hip 四坡 / irimoya 入母屋 / shed 单坡 / pyramid / flat），详见 dsl-reference.md */
   roof(o: RoofOptions) { return buildRoof(this, o); }
 
-  /** 基座：从 top 往下每列填到地面 */
-  foundation(o: { rect: Rect; top: number; block: BlockArg }) {
-    const [[x1, z1], [x2, z2]] = norm(o.rect);
-    for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) {
-      const g = this.groundY(x, z, o.top - 1) ?? this.minY;
+  /**
+   * 基座：从 top 往下每列填到地面。batter（石垣收分）：外圈每低 batter 格（true=3）向外多出一圈，
+   * 边沿用 edge 楼梯收口（默认按 block 推断），高台基不再是一堵笔直的墙
+   */
+  /** 基座这一列从哪一格之上开始填：地面（含正好在 top 处的地面）；场地上找不到地面时退回原始地面高度，绝不一路填到世界底部 */
+  foundationBase(x: number, z: number, top: number): number | null {
+    const g = this.groundY(x, z, top);
+    if (g !== null) return g;
+    if (this.site) { const w = this.toWorld(x, 0, z); return siteY(this.site, w[0], w[2]) - w[1]; }
+    return this.minY;
+  }
+  terrace(o: TerraceOptions) { return terrace(this, o); }
+  foundation(o: { rect?: Rect; fp?: Footprint; top: number; block: BlockArg; batter?: boolean | number; edge?: string }) {
+    let tallest = 0;
+    const column = (x: number, z: number) => {
+      const g = this.foundationBase(x, z, o.top);
+      if (g === null) return;
       for (let y = g + 1; y <= o.top; y++) this.set([x, y, z], o.block);
+      tallest = Math.max(tallest, o.top - g);
+    };
+    const warn = () => {
+      if (tallest > 6 && !o.batter) this.issue("tall_plinth", `foundation 最高处是 ${tallest} 格的一整堵直墙（像一块巨石墩）：改用 terrace({fp, top, rise, ledge}) 一级级退台到地面，或 batter，或把建筑抬在柱子/吊脚上`);
+    };
+    if (o.fp && !o.rect) { for (const [x, z] of shapeCells(toShape(o.fp))) column(x, z); warn(); return; }
+    if (!o.rect) throw new Error("foundation 需要 rect 或 fp");
+    const [[x1, z1], [x2, z2]] = norm(o.rect);
+    for (let x = x1; x <= x2; x++) for (let z = z1; z <= z2; z++) column(x, z);
+    warn();
+    if (!o.batter) return;
+    const per = o.batter === true ? 3 : Math.max(1, o.batter);
+    const fam = typeof o.block === "string" ? parseState(o.block).name.replace(/s$/, "") : "stone_brick";
+    const edge = o.edge ?? (this.v.isKnown(`${fam}_stairs`) ? `${fam}_stairs` : "stone_brick_stairs");
+    for (let d = 1; d <= 8; d++) {
+      const topY = o.top - per * d;
+      let placed = 0;
+      const ring: [number, number, Dir][] = [];
+      for (let x = x1 - d; x <= x2 + d; x++) { ring.push([x, z1 - d, "south"]); ring.push([x, z2 + d, "north"]); }
+      for (let z = z1 - d + 1; z <= z2 + d - 1; z++) { ring.push([x1 - d, z, "east"]); ring.push([x2 + d, z, "west"]); }
+      for (const [x, z, inward] of ring) {
+        const g = this.groundY(x, z, topY);
+        if (g === null || topY <= g) continue;
+        for (let y = g + 1; y < topY; y++) this.set([x, y, z], o.block);
+        this.set([x, topY, z], edge, { facing: inward, half: "bottom" });
+        placed++;
+      }
+      if (!placed) break;
     }
   }
 
@@ -368,7 +540,7 @@ export class Dsl extends Builder {
     const conifer = kind === "spruce" || kind === "pine";
     const woodKind = kind === "pine" ? "spruce" : kind === "maple" ? "oak" : kind;
     const log = `${woodKind}_log`;
-    const leaves = kind === "maple" ? this.mix({ nether_wart_block: 3, oak_leaves: 1 }) : `${woodKind === "cherry" ? "cherry" : kind === "pine" ? "spruce" : woodKind}_leaves`;
+    const leaves = kind === "maple" ? this.mix({ oak_leaves: 3, nether_wart_block: 2 }) : `${woodKind === "cherry" ? "cherry" : kind === "pine" ? "spruce" : woodKind}_leaves`;
     const h = o.height ?? Math.round((conifer ? 9 : kind === "cherry" ? 5 : 6) * (0.8 + r0(1) * 0.45));
     const r = o.radius ?? Math.round((conifer ? 3 : 4) * (0.8 + r0(2) * 0.4));
     const base = g + 1;

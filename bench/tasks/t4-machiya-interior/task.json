@@ -1,0 +1,2 @@
+{ "name": "machiya", "title": "T4 京町家（室内功能）", "maxIter": 2,
+  "keys": { "facade": "立面", "space": "空间功能", "structure": "结构", "proportion": "比例", "detail": "细节" } }

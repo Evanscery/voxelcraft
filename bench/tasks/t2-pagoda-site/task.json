@@ -1,2 +1,2 @@
-{ "name": "pagoda", "title": "T2 三重塔与参道 @ mountain-1（泛化）", "site": "mountain-1", "maxIter": 6,
-  "keys": { "form": "塔形制", "approach": "参道与门", "proportion": "比例", "integration": "地形融合", "detail": "细节" } }
+{ "name": "pagoda", "title": "T2 三重塔与参道 @ mountain-1（泛化）", "site": "mountain-1", "maxIter": 2,
+  "keys": { "form": "塔形制", "approach": "参道与门", "proportion": "比例", "integration": "建筑-地形融合", "detail": "细节" } }

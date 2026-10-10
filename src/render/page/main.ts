@@ -12,12 +12,14 @@ export interface Payload {
 export type View = "front" | "back" | "east" | "west" | "top" | "iso" | "iso_nw";
 export interface Section { axis: "x" | "y" | "z"; at: number }
 export interface Job {
-  kind: "sheet" | "single" | "beauty";
+  kind: "sheet" | "single" | "beauty" | "plans";
+  /** plans：每层一张俯视剖切平面（at = 只画 y<=at），并排成一张图 */
+  levels?: { at: number; title?: string }[];
   views?: View[]; panel?: number; width?: number; height?: number; title?: string; section?: Section; quality?: number;
   yaw?: number; pitch?: number;
   /** 透视取景的主体包围盒（通常为不含地形的建筑本体）；透视图只取景主体及其周边 margin */
   focus?: { min: number[]; max: number[]; margin?: number };
-  /** beauty 图上在 3D 位置处绘制的文字标签 */
+  /** 在 3D 位置处绘制的文字标签（beauty、single、plans；plans 只画 y 落在该层的） */
   labels?: { at: number[]; text: string; size?: number }[];
   /** 只绘制 [min,max] 范围内的方块：场地很大时裁掉远处和深处的地形，避免遮挡建筑 */
   clip?: { min: number[]; max: number[] };
@@ -29,6 +31,7 @@ export class SceneBuilder {
   scene = new THREE.Scene();
   group = new THREE.Group();
   sun!: THREE.DirectionalLight;
+  hemi!: THREE.HemisphereLight;
   min = new THREE.Vector3(); max = new THREE.Vector3(); center = new THREE.Vector3(); size = new THREE.Vector3();
   radius = 1;
   /** 抽样的顶点坐标（透视取景用：按真实几何而不是包围盒取景） */
@@ -53,24 +56,27 @@ export class SceneBuilder {
       // polygonOffset：草方块侧面叠加层等与底面共面的四边形不闪烁
       cutout: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, alphaTest: 0.35, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
       translucent: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, opacity: 0.85 }),
+      // 发光方块：不受光照（阴影里、室内也是亮的）
+      glow: new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.35, side: THREE.DoubleSide }),
     };
-    for (const layer of ["opaque", "cutout", "translucent"] as const) {
+    for (const layer of ["opaque", "cutout", "translucent", "glow"] as const) {
       const g = geometry(m[layer]);
       if (!g) continue;
       const pos = m[layer].position, stride = Math.max(1, Math.floor(pos.length / 3 / 4000)) * 3;
       for (let i = 0; i < pos.length; i += stride) this.samples.push(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2]));
       const me = new THREE.Mesh(g, mats[layer]);
-      me.castShadow = layer !== "translucent"; me.receiveShadow = true;
+      me.castShadow = layer !== "translucent" && layer !== "glow"; me.receiveShadow = layer !== "glow";
       if (layer === "translucent") me.renderOrder = 2;
       this.group.add(me);
     }
+    this.addLights(m.lights);
     this.scene.add(this.group);
     this.min.set(p.bounds.min[0], p.bounds.min[1], p.bounds.min[2]);
     this.max.set(p.bounds.max[0] + 1, p.bounds.max[1] + 1, p.bounds.max[2] + 1);
     if (clip) {
       // 裁剪后按实际保留的几何取包围盒，正交视图才会放大到裁剪区域
       this.min.set(Infinity, Infinity, Infinity); this.max.set(-Infinity, -Infinity, -Infinity);
-      for (const layer of ["opaque", "cutout", "translucent"] as const) {
+      for (const layer of ["opaque", "cutout", "translucent", "glow"] as const) {
         const pos = m[layer].position;
         for (let i = 0; i < pos.length; i += 3) { this.min.min(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2])); this.max.max(new THREE.Vector3(pos[i], pos[i + 1], pos[i + 2])); }
       }
@@ -82,10 +88,27 @@ export class SceneBuilder {
     this.lights();
   }
 
+  /** 发光方块附近的暖色点光：按 6 格网格聚类，最多 16 盏（室内剖切、檐下灯笼才有光感） */
+  private addLights(ls: Float32Array) {
+    const cells = new Map<string, { x: number; y: number; z: number; w: number }>();
+    for (let i = 0; i < ls.length; i += 4) {
+      const k = `${Math.floor(ls[i] / 6)},${Math.floor(ls[i + 1] / 6)},${Math.floor(ls[i + 2] / 6)}`, w = ls[i + 3];
+      const c = cells.get(k) ?? { x: 0, y: 0, z: 0, w: 0 };
+      c.x += ls[i] * w; c.y += ls[i + 1] * w; c.z += ls[i + 2] * w; c.w += w; cells.set(k, c);
+    }
+    const top = [...cells.values()].sort((a, c) => c.w - a.w).slice(0, 16);
+    for (const c of top) {
+      const l = new THREE.PointLight(0xffc98a, 6 + 5 * Math.sqrt(c.w), 11, 1.6);
+      l.position.set(c.x / c.w, c.y / c.w, c.z / c.w);
+      this.group.add(l);
+    }
+  }
+
   private lights() {
     const s = this.scene;
     // 对比度偏高的日光：让深色材质（dark_oak 等）保持深沉，阴影清晰
-    s.add(new THREE.HemisphereLight(0xdde8ff, 0x6a5a48, 0.95));
+    this.hemi = new THREE.HemisphereLight(0xdde8ff, 0x6a5a48, 0.95);
+    s.add(this.hemi);
     s.add(new THREE.AmbientLight(0xffffff, 0.12));
     const sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
     // 太阳高度角约 60°：梁下阴影较短，格构不会被斜向长影切成「箭头」花纹
@@ -195,7 +218,7 @@ export class Renderer {
     return this.gl.domElement;
   }
 
-  panel(v: View, size: number, section?: Section): HTMLCanvasElement {
+  panel(v: View, size: number, section?: Section, labels?: Job["labels"]): HTMLCanvasElement {
     const def = viewCamera(this.sb, v, 1, undefined, undefined, this.focus);
     const out = canvas(size, size), ctx = out.getContext("2d")!;
     const ortho = !!def.axes;
@@ -209,9 +232,17 @@ export class Renderer {
       this.gl.clippingPlanes = [v === "front" ? P([0, 0, -1], f.max[2] + 3) : v === "back" ? P([0, 0, 1], -(f.min[2] - 2))
         : v === "east" ? P([-1, 0, 0], f.max[0] + 3) : P([1, 0, 0], -(f.min[0] - 2))];
     }
+    // 俯视图用近乎正上方的光：斜射的阳光会把山墙的影子投在一侧的四坡上，俯视时像一块不对称的黑斑
+    const sunAt = this.sb.sun.position.clone();
+    if (v === "top") this.sb.sun.position.copy(this.sb.center).addScaledVector(new THREE.Vector3(0, 1, 0.04).normalize(), this.sb.radius * 2);
     ctx.drawImage(this.draw(def, size, size, !ortho), 0, 0);
+    this.sb.sun.position.copy(sunAt);
     this.gl.clippingPlanes = [];
     if (ortho) grid(ctx, def, this.sb, size, true);
+    for (const l of labels ?? []) {
+      const p = new THREE.Vector3(l.at[0] + 0.5, l.at[1], l.at[2] + 0.5).project(def.cam);
+      if (Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1) tag(ctx, l.text, ((p.x + 1) / 2) * size, ((1 - p.y) / 2) * size, l.size ?? 14);
+    }
     label(ctx, section ? `${def.title} | SECTION ${section.axis}${section.axis === "y" ? "<=" : section.axis === "x" ? ">=" : "<="}${section.at}` : def.title, 8, 18, 13, "left");
     ctx.strokeStyle = "#9aa4ae"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
     return out;
@@ -233,6 +264,17 @@ export class Renderer {
     const W = job.width ?? 1600, H = job.height ?? 1000;
     const def = viewCamera(this.sb, "iso", W / H, job.yaw, job.pitch ?? 22, job.focus);
     (def.cam as THREE.PerspectiveCamera).fov = 30;
+    // 成品图的主光跟着机位：从相机一侧偏 20°、高度角约 35° 打过来。
+    // 正面朝北时也不会整面落在阴影里；太阳低，深出檐的影子只盖住墙顶几格（高度角 60° 时整面墙都在檐影里，墙显得又矮又灰）；
+    // 光线接近视线方向，柱子投在相邻柱面上的斜向楔形影子基本被挡住
+    if (job.yaw !== undefined) {
+      const a = ((job.yaw + 20) * Math.PI) / 180, dir = new THREE.Vector3(0.82 * Math.sin(a), 0.57, 0.82 * Math.cos(a)).normalize();
+      this.sb.sun.position.copy(this.sb.center).addScaledVector(dir, this.sb.radius * 2);
+      // 阴影再淡一些：低太阳下屋面每一级半格台阶都投下一条影子，远看是一道道横纹
+      this.sb.sun.shadow.intensity = 0.55;
+      // 地面反光：檐下、斗栱、椽子这些朝下的面在真实照片里被地面照亮；只有暗褐的半球地色时它们是一片死黑，读不出层次
+      this.sb.hemi.groundColor.set(0xa89880);
+    }
     this.sb.scene.fog = new THREE.Fog(0xd8e6f3, this.sb.radius * 3, this.sb.radius * 8);
     const out = canvas(W, H), ctx = out.getContext("2d")!;
     this.gl.setSize(W, H, false);
@@ -247,6 +289,15 @@ export class Renderer {
     if (job.title) label(ctx, job.title, 14, H - 16, 16, "left");
     return out;
   }
+}
+
+/** 房间名标签：半透明白底圆角框，平面图上压在家具上也读得清 */
+function tag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, px: number) {
+  ctx.font = `700 ${px}px sans-serif`; ctx.textAlign = "center";
+  const w = ctx.measureText(text).width + 10, h = px + 8;
+  ctx.fillStyle = "rgba(255,255,255,0.82)"; ctx.strokeStyle = "rgba(29,39,51,0.6)"; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, 4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = "#1d2733"; ctx.fillText(text, x, y + px * 0.36);
 }
 
 function canvas(w: number, h: number) { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }
@@ -299,14 +350,37 @@ function grid(ctx: CanvasRenderingContext2D, def: ViewDef, sb: SceneBuilder, siz
 
 // --------------------------------------------------------------------------- 对外入口
 async function run(p: Payload, job: Job): Promise<string> {
+  if (job.kind === "plans") return plans(p, job);
   const sb = new SceneBuilder();
   await sb.load(p, job.section, job.clip);
   const r = new Renderer(sb);
   r.focus = job.focus;
   r.cutFront = !!job.clip;
-  const c = job.kind === "beauty" ? r.beauty(job) : job.kind === "single" ? r.panel(job.views?.[0] ?? "iso", job.panel ?? 1000, job.section) : r.sheet(job);
+  const c = job.kind === "beauty" ? r.beauty(job) : job.kind === "single" ? r.panel(job.views?.[0] ?? "iso", job.panel ?? 1000, job.section, job.labels) : r.sheet(job);
   r.gl.dispose();
   return c.toDataURL("image/jpeg", job.quality ?? 0.9);
+}
+
+/** 分层平面：每层单独剖切重建网格（剖面处的墙顶要补面），俯视并排，房间名标在房间中心 */
+async function plans(p: Payload, job: Job): Promise<string> {
+  const levels = (job.levels ?? []).slice(0, 4), P = job.panel ?? 800, head = 30;
+  const cols = levels.length <= 2 ? levels.length : 2, rows = Math.ceil(levels.length / cols);
+  const out = canvas(P * cols, P * rows + head), ctx = out.getContext("2d")!;
+  ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, out.width, out.height);
+  for (let i = 0; i < levels.length; i++) {
+    const lv = levels[i], next = levels[i + 1]?.at ?? Infinity;
+    const sb = new SceneBuilder();
+    await sb.load(p, { axis: "y", at: lv.at }, job.clip);
+    const r = new Renderer(sb);
+    r.focus = job.focus;
+    const labels = (job.labels ?? []).filter(l => l.at[1] <= lv.at + 1 && l.at[1] > lv.at - 4 && l.at[1] < next);
+    const c = r.panel("top", P, { axis: "y", at: lv.at }, labels);
+    r.gl.dispose();
+    ctx.drawImage(c, (i % cols) * P, head + Math.floor(i / cols) * P);
+    if (lv.title) label(ctx, lv.title, (i % cols) * P + P - 10, head + Math.floor(i / cols) * P + 18, 14, "right");
+  }
+  label(ctx, job.title ?? "", 10, 21, 15, "left");
+  return out.toDataURL("image/jpeg", job.quality ?? 0.9);
 }
 
 /** 交互式查看器：拖拽旋转、滚轮缩放、右键平移；滑块做水平剖切。按需渲染（只在交互时重绘），静态阴影只算一次 */

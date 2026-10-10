@@ -1,9 +1,10 @@
 // 树木分割：原木按 26 邻域连通成「一棵树」，树叶用多源 BFS 归到最近的树干。
 // 树冠连片时也能区分出每一棵，清除植被和「半截树」指标都用它，保证两者口径一致。
 import { key, unkey } from "../core/world.js";
+import { classify } from "./classify.js";
 
-export const isLog = (n: string) => /(_log|_wood|_stem|_hyphae)$/.test(n);
-export const isLeaf = (n: string) => /_leaves$/.test(n);
+export const isLog = (n: string) => classify(n) === "log";
+export const isLeaf = (n: string) => classify(n) === "leaves";
 
 export interface Tree { id: number; logs: number[]; leaves: number[]; base: [number, number, number] }
 
