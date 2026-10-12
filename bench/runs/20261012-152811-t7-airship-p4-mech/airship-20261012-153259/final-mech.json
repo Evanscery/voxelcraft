@@ -1,0 +1,101 @@
+{
+ "kind": "airship",
+ "name": "紫晶号",
+ "facing": "east",
+ "lengthM": 67,
+ "mass": {
+  "t": 65.9,
+  "com": [
+   -3.4,
+   81.4,
+   -0.1
+  ],
+  "blocks": 8298,
+  "heaviest": [
+   "金属 27.1 t",
+   "木构/杂项 22.6 t",
+   "砖石 5.2 t",
+   "蒙皮/织物 4.7 t"
+  ],
+  "grade": "light"
+ },
+ "power": {
+  "sources": [
+   "紫晶反应炉 180 kW",
+   "主锅炉 360 kW"
+  ],
+  "kW": 540,
+  "unpowered": 0,
+  "enduranceH": {
+   "steam": 5.6
+  }
+ },
+ "propulsion": {
+  "thrusters": 3,
+  "forwardKN": 33.9,
+  "lateralKN": 0,
+  "liftKgFromRotors": 0,
+  "vmaxKmh": 115,
+  "list": [
+   {
+    "at": [
+     -6,
+     84,
+     -10
+    ],
+    "facing": "east",
+    "kN": 7.5,
+    "kW": 90
+   },
+   {
+    "at": [
+     -6,
+     84,
+     10
+    ],
+    "facing": "east",
+    "kN": 7.5,
+    "kW": 90
+   },
+   {
+    "at": [
+     -22,
+     75,
+     0
+    ],
+    "facing": "east",
+    "kN": 18.9,
+    "kW": 360
+   }
+  ]
+ },
+ "lift": {
+  "gas": "arcane",
+  "volume": 12589,
+  "liftT": 83.1,
+  "ratio": 1.3,
+  "spareT": 17.2
+ },
+ "balance": {
+  "cob": [
+   -2.8,
+   104,
+   0
+  ],
+  "com": [
+   -3.4,
+   81.4,
+   -0.1
+  ],
+  "pendulumM": 22.6,
+  "pitchDeg": -1.6,
+  "rollDeg": -0.3
+ },
+ "control": {
+  "verticalM2": 148,
+  "horizontalM2": 148,
+  "needM2": 55,
+  "finsAftM": 29.2,
+  "helmForwardM": 16.4
+ }
+}
