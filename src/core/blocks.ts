@@ -71,3 +71,30 @@ export const PROP_DOMAIN: Partial<Record<Shape, Record<string, string[]>>> = {
   fence_gate: { facing: ["north", "east", "south", "west"], open: ["true", "false"] },
   lantern: { hanging: ["true", "false"] },
 };
+
+/** 方块的光照等级（MC 方块光 0–15，原版数值）；不发光为 0。室内照度检查用 */
+export function lightEmission(name: string, props: Props): number {
+  const n = name.includes(":") ? name.slice(name.indexOf(":") + 1) : name, lit = props.lit === "true";
+  if (/^(glowstone|sea_lantern|shroomlight|beacon|lava|jack_o_lantern|conduit|end_gateway|lantern|lava_cauldron|light|fire|end_portal)$/.test(n) || /_froglight$/.test(n)) return 15;
+  if (/^(torch|wall_torch|end_rod)$/.test(n)) return 14;
+  if (n === "campfire") return props.lit === "false" ? 0 : 15;
+  if (n === "soul_campfire") return props.lit === "false" ? 0 : 10;
+  if (/^(soul_lantern|soul_torch|soul_wall_torch|soul_fire|crying_obsidian)$/.test(n)) return 10;
+  if (n === "redstone_lamp") return lit ? 15 : 0;
+  if (/copper_bulb$/.test(n)) return lit ? (/oxidized/.test(n) ? 4 : /weathered/.test(n) ? 8 : /exposed/.test(n) ? 12 : 15) : 0;
+  if (/^(furnace|blast_furnace|smoker)$/.test(n)) return lit ? 13 : 0;
+  if (/^cave_vines(_plant)?$/.test(n)) return props.berries === "true" ? 14 : 0;
+  if (n === "nether_portal") return 11;
+  if (/^(glow_lichen|enchanting_table|ender_chest|redstone_torch|redstone_wall_torch)$/.test(n)) return n.startsWith("redstone") && props.lit === "false" ? 0 : 7;
+  if (n === "sculk_catalyst") return 6;
+  if (n === "amethyst_cluster") return 5;
+  if (n === "large_amethyst_bud") return 4;
+  if (n === "medium_amethyst_bud") return 2;
+  if (n === "magma_block") return 3;
+  if (n === "sea_pickle") return props.waterlogged === "false" ? 0 : 3 + 3 * Number(props.pickles ?? 1);
+  if (n === "respawn_anchor") return [0, 3, 7, 11, 15][Number(props.charges ?? 0)] ?? 0;
+  if (/candle$/.test(n) && n !== "candle_cake") return lit ? 3 * Number(props.candles ?? 1) : 0;
+  if (/candle_cake$/.test(n)) return lit ? 3 : 0;
+  if (/^(small_amethyst_bud|brewing_stand|dragon_egg|end_portal_frame|sculk_sensor|calibrated_sculk_sensor)$/.test(n)) return 1;
+  return 0;
+}

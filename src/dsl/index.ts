@@ -12,6 +12,7 @@ import { band, facade, stairs, weather, type BandOptions, type FacadeOptions, ty
 import { gridLine, hall, stilts, type HallOptions, type StiltsOptions } from "./hall.js";
 import { floorplan, furnish, stairwell, type FloorplanOptions, type FurnishOptions, type StairwellOptions } from "./interior.js";
 import { scanSite, type ScanOptions } from "./sitescan.js";
+import { adorn, decorate, THEMES, type AdornOptions, type DecorateOptions } from "./decor.js";
 import { woodPart } from "./style.js";
 import { cells as shapeCells, regularPoly, ring as shapeRing, toShape, type Footprint } from "./shape.js";
 import { footprintInfo, ringPillars, ringRailing, terrace, walls, type TerraceOptions, type WallsOptions } from "./forms.js";
@@ -19,6 +20,9 @@ import { portal, type PortalOptions } from "./western.js";
 import { arch, arcade, battlements, buttress, chimney, column, dome, dormer, ship, spiralStair, stoneBridge, timberFrame, tower, window, type ArcadeOptions, type ArchOptions, type BattlementOptions, type ButtressOptions, type ChimneyOptions, type ColumnOptions, type DomeOptions, type DormerOptions, type ShipOptions, type SpiralOptions, type StoneBridgeOptions, type TimberFrameOptions, type TowerOptions, type WindowOptions } from "./western.js";
 import { STYLES } from "./style.js";
 import { envelope, gear, hull, pipe, propeller, rope, type EnvelopeOptions, type GearOptions, type HullOptions, type PipeOptions, type PropellerOptions, type RopeOptions } from "./vehicle.js";
+import { focal, layout, prefab, type LayoutOptions, type PrefabVariant } from "./layout.js";
+import { craft, engine, shaft, type EngineOptions, type ShaftOptions } from "./mech.js";
+import type { CraftConfig } from "../mech/parts.js";
 import { boat, fountain, moat, pier, pool, stream, well, type BoatOptions, type FountainOptions, type MoatOptions, type PierOptions, type PoolOptions, type StreamOptions, type WellOptions } from "./water.js";
 
 export type { V2, V3, Rect, BlockArg };
@@ -76,6 +80,12 @@ export class Dsl extends Builder {
   furnish(o: FurnishOptions) { return furnish(this, o); }
   /** 楼梯间：楼梯 + 上层楼板开洞 + 栏杆 */
   stairwell(o: StairwellOptions) { return stairwell(this, o); }
+  /** 房间软装：地毯、墙饰、墙角、桌面、天花梁、补灯（furnish 默认已调用，密度 0.5） */
+  decorate(o: DecorateOptions) { return decorate(this, o); }
+  /** 外立面点缀：窗台花箱、百叶、门灯、门楣旗帜、爬藤 */
+  adorn(o: AdornOptions) { return adorn(this, o); }
+  /** 装饰主题名列表 */
+  themes() { return Object.keys(THEMES); }
 
   // ================================================================ 多边形平面
   /** 正多边形 footprint：center 中心、r 外接圆半径、sides 边数（8=八角、6=六角）；八角形四条边轴对齐，六角形南北两边水平 */
@@ -125,6 +135,20 @@ export class Dsl extends Builder {
   gear(o: GearOptions) { return gear(this, o); }
   pipe(o: PipeOptions) { return pipe(this, o); }
   rope(o: RopeOptions) { return rope(this, o); }
+  // ================================================================ 规模化
+  /** 可复用构件模板（正面朝南、原点为落位点），v 提供按种子变化的随机数；返回 {place({at, facing}), placeAll(spots)} */
+  prefab(name: string, fn: (b: this, v: PrefabVariant) => unknown) { return prefab(this, name, fn as any); }
+  /** 落位点：grid / ring / path（沿路两侧，面朝路）/ scatter；y 默认取地面 + 1 */
+  layout(o: LayoutOptions) { return layout(this, o); }
+  /** 标出要给特写的区域（成品与评论员额外出近景） */
+  focal(name: string, box: [V3, V3] | { at: V3; r?: number }) { return focal(this, name, box); }
+
+  /** 动力源（蒸汽 / 内燃 / 魔导 / 发条），登记为机械部件；返回 output 接传动轴 */
+  engine(o: EngineOptions) { return engine(this, o); }
+  /** 传动轴（直角折线），把 engine.output 接到螺旋桨 / 机器 */
+  shaft(o: ShaftOptions) { return shaft(this, o); }
+  /** 声明整机（airship / ship / machine）：构建后自动做机械分析（质量、浮力、配平、推力、动力链、操纵面） */
+  craft<T>(cfg: CraftConfig, fn?: () => T) { return craft(this, cfg, fn); }
 
   // ================================================================ 水景与液体
   /** 水池（fp 任意平面；natural 自然池塘）：池壁、池底、压顶，悬空处补到实地。fluid:"lava" 做岩浆池 */

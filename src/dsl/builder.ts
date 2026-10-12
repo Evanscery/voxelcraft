@@ -5,6 +5,7 @@ import { formatState, IDENTITY, type Mat2, parseState, transformProps, type Prop
 import { VoxelWorld, type EntityData } from "../core/world.js";
 import { classify, isStandable } from "../site/classify.js";
 import { resolveStyle, STYLES, type Style } from "./style.js";
+import type { CraftConfig, MechPart, PartKind } from "../mech/parts.js";
 
 export type V3 = [number, number, number];
 export type V2 = [number, number];
@@ -38,7 +39,14 @@ export class Builder {
     /** 被挖开（地形方块被删除）的格，fluid_leak 检查场地水是否会灌进来 */
     excavated: new Set<number>(),
     /** 浮在水上 / 悬浮在空中的构件（船、飞艇、浮空岛）：键 → 组号。悬空检查时每组最大的连通块视为有支撑 */
-    afloat: new Map<number, number>() };
+    afloat: new Map<number, number>(),
+    /** 机械部件（发动机、螺旋桨、气囊、船体…），世界坐标；b.craft() 设定后由 src/mech 分析 */
+    parts: [] as MechPart[],
+    craft: null as CraftConfig | null,
+    /** craft(cfg, fn) 里放下的格（世界键）；null = 整个建筑 */
+    craftCells: null as Set<number> | null,
+    /** focal() 标出的特写区域（世界坐标） */
+    focals: [] as { name: string; min: number[]; max: number[] }[] };
   private xf: Xf = { m: IDENTITY, t: [0, 0, 0] };
   private resolved = new Map<string, { name: string; props: Props } | null>();
   private issueKeys = new Map<string, BuildIssue>();
@@ -173,7 +181,7 @@ export class Builder {
     if (block === null) {
       const w = this.toWorld(x, y, z), k = key3(w);
       if (this.meta.terrain.has(k) && this.terrainDepth === 0) this.meta.excavated.add(k);
-      this.world.set(w[0], w[1], w[2], null); this.meta.terrain.delete(k); return;
+      this.world.set(w[0], w[1], w[2], null); this.meta.terrain.delete(k); this.captured?.add(k); return;
     }
     const s = typeof block === "function" ? block(x, y, z) : block;
     if (s === null || s === undefined) return;
@@ -197,11 +205,31 @@ export class Builder {
     if (w[1] < this.minY) this.minY = w[1];
     const k = key3(w);
     if (this.terrainDepth > 0) this.meta.terrain.add(k); else this.meta.terrain.delete(k);
+    this.captured?.add(k);
+  }
+
+  private captured: Set<number> | null = null;
+  /** 执行 fn，返回 fn 放下（含清空）的所有格的世界键；嵌套时外层也收到 */
+  capture<T>(fn: () => T): { cells: Set<number>; result: T } {
+    const outer = this.captured, cells = new Set<number>();
+    this.captured = cells;
+    try { return { cells, result: fn() }; } finally { this.captured = outer; if (outer) for (const k of cells) outer.add(k); }
+  }
+  /** 登记一个机械部件：cells 为世界键或局部坐标，at 为局部坐标；data 里的 facing（north/east/…）换算成世界方向 */
+  part(kind: PartKind, o: { at: V3; cells?: Iterable<number> | V3[]; name?: string; data?: Record<string, any> }): MechPart {
+    const cells: number[] = [];
+    for (const c of o.cells ?? []) cells.push(typeof c === "number" ? c : key3(this.toWorld(c[0], c[1], c[2])));
+    const data = { ...(o.data ?? {}) };
+    if (typeof data.facing === "string" && data.facing !== "up" && data.facing !== "down") data.facing = this.worldProps({ facing: data.facing }).facing;
+    const p: MechPart = { kind, name: o.name, cells, at: this.toWorld(o.at[0], o.at[1], o.at[2]), data };
+    this.meta.parts.push(p);
+    return p;
   }
 
   /** 放一个实体（船、盔甲架、物品展示框…）：pos 局部坐标（可带小数，方块中心 = 整数 + 0.5），yaw 为 MC 朝向（0=南 90=西 180=北 270=东），随 with() 变换 */
   entity(id: string, pos: V3, opts: { yaw?: number; nbt?: Record<string, unknown> } = {}) {
-    const w = this.toWorld(pos[0], pos[1], pos[2]);
+    // 连续坐标：方块中心在整数 + 0.5，变换要绕格心做（直接变换 x+0.5 在旋转/镜像后会偏到隔壁格）
+    const c = this.toWorld(pos[0] - 0.5, pos[1], pos[2] - 0.5), w: V3 = [c[0] + 0.5, c[1], c[2] + 0.5];
     let yaw: number | undefined;
     if (opts.yaw !== undefined) {
       const r = (opts.yaw * Math.PI) / 180, dx = -Math.sin(r), dz = Math.cos(r), m = this.xf.m;

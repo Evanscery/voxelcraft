@@ -86,7 +86,8 @@ describe("液体可建", () => {
     // 旋转 90°：朝西（yaw 90）→ 朝北（yaw 180）
     const e = mk(); e.with({ rotate: 90 }, e => e.entity("armor_stand", [1.5, 0, 0.5], { yaw: 90 }));
     expect(e.meta.entities[0].yaw).toBe(180);
-    expect(e.meta.entities[0].pos).toEqual([-0.5, 0, 1.5]);
+    // 格 (1,0) 顺时针转 90° 到格 (0,1)，格心 (0.5, 1.5)：实体随方块一起落在同一格里
+    expect(e.meta.entities[0].pos).toEqual([0.5, 0, 1.5]);
   });
   it("挖开紧挨场地原有水面的格 → breaches", () => {
     const b = mk();

@@ -8,6 +8,9 @@ import { propDomain } from "../render/models.js";
 import { Dsl } from "../dsl/index.js";
 import { BuildLimitError, scriptLine } from "../dsl/builder.js";
 import { analyze } from "../analyze/checks.js";
+import { roomIssues } from "../analyze/rooms.js";
+import { analyzeCraft } from "../mech/analyze.js";
+import { focalsFor } from "../analyze/focals.js";
 import { siteGrid, siteMetrics } from "../analyze/site.js";
 import { loadSite } from "../site/site.js";
 import { diffExport } from "../blueprint/export.js";
@@ -52,7 +55,14 @@ writeFileSync(join(outDir, "export.json"), JSON.stringify(exp));
 const analysis = analyze(b), site = siteMetrics(b);
 // 构建后的整体性问题（与脚本行号无关）
 if (site && (site.earthworkPerFootprint > 3 || site.maxCut > 12)) b.issues.push({ type: "excessive_earthwork", message: `挖填过大：cut ${site.cut} / fill ${site.fill}，最大挖深 ${site.maxCut}，每占地 ${site.earthworkPerFootprint}（>3 即大挖大填）。坡地上让建筑顺坡落脚（分台、阶梯式基座、柱网/stilts、挡土墙），不要把山削平` });
-for (const r of analysis.interior?.rooms ?? []) if (!r.reachable) b.issues.push({ type: "room_unreachable", message: `房间 ${r.name}（${r.use}）从外面走不进去：检查外墙门（facade 的 door 开间）或房间之间的共用墙（floorplan 自动开门洞需共用墙段 ≥ 3 格）` });
-const report = { fatal, issues: b.issues, logs: b.logs, notes: b.meta.notes, execMs, analysis: site ? { ...analysis, site, siteGrid: siteGrid(b) } : analysis };
+if (analysis.interior) b.issues.push(...roomIssues(analysis.interior));
+// 机械分析（可插拔）：脚本里 b.craft() 声明了整机才跑；VC_MECH=0 关闭
+let mech: Record<string, any> | undefined;
+if (b.meta.craft && process.env.VC_MECH !== "0") {
+  const r = analyzeCraft({ world: b.world, craft: b.meta.craft, parts: b.meta.parts, cells: b.meta.craftCells, terrain: b.meta.terrain, rooms: b.meta.rooms });
+  mech = r.report; b.issues.push(...r.issues);
+}
+const focals = focalsFor(b, analysis.building), prefabs = (b.meta as any).prefabs as Record<string, number> | undefined;
+const report = { fatal, issues: b.issues, logs: b.logs, notes: b.meta.notes, execMs, ...(focals.length ? { focals } : {}), ...(prefabs ? { prefabs } : {}), analysis: { ...analysis, ...(site ? { site, siteGrid: siteGrid(b) } : {}), ...(mech ? { mech } : {}) } };
 writeFileSync(join(outDir, "build.json"), JSON.stringify(report, null, 1));
 process.exit(0);

@@ -1,0 +1,106 @@
+// 机械构件（可插拔模块的 DSL 侧）：动力源 engine、传动轴 shaft、整机声明 craft。
+// 这些构件除了放方块，还把自己登记成部件（b.meta.parts）；b.craft() 声明这是一台飞艇 / 船 / 机器之后，
+// 构建结束时 src/mech 的分析模块会算质量与重心、浮力、配平、推力与航速、动力链是否接通、尾翼够不够。
+import { CW, DIR_VEC, OPPOSITE, type Dir } from "../core/state.js";
+import { SOURCE_KW, type CraftConfig } from "../mech/parts.js";
+import type { Builder, V3 } from "./builder.js";
+import { pipe, type PipeOptions } from "./vehicle.js";
+
+type B = Builder & { validatorKnows(n: string): boolean };
+
+export type EngineKind = "steam" | "diesel" | "arcane" | "clockwork";
+export interface EngineOptions {
+  /** 发动机底面中心；facing 为输出轴伸出的方向（传动轴从 output 接出去） */
+  at: V3; facing?: Dir;
+  /** steam 蒸汽机（锅炉 + 炉膛 + 烟囱）/ diesel 内燃机（缸体 + 活塞 + 排气管）/ arcane 魔导核心（晶体 + 玻璃罩 + 光棒）/ clockwork 发条（簧盒 + 齿轮） */
+  kind?: EngineKind;
+  /** 尺寸档 1–3（默认 1），体积与功率随之增大（功率 ∝ size²） */
+  size?: number;
+  /** 覆盖功率（kW） */
+  kW?: number;
+  /** 主体方块（缺省：蒸汽 copper_block、内燃 iron_block、魔导 amethyst_block、发条 copper_block） */
+  block?: string;
+  /** 烟囱 / 排气管高度（格），0 不要 */
+  stack?: number;
+  name?: string;
+}
+
+/** 动力源：按类型放一台有辨识度的机器，并登记为 power 部件。返回 output（输出轴端点，接 shaft / propeller）、kW、占地范围 */
+export function engine(b: B, o: EngineOptions) {
+  const kind = o.kind ?? "steam", size = Math.max(1, Math.min(3, Math.round(o.size ?? 1))), facing = o.facing ?? "north";
+  const [fx, fz] = DIR_VEC[facing], [rx, rz] = DIR_VEC[CW[facing]];
+  // s 沿 facing，w 向右，y 向上（从 at 量起）
+  const P = (s: number, w: number, y: number): V3 => [o.at[0] + fx * s + rx * w, o.at[1] + y, o.at[2] + fz * s + rz * w];
+  const along = fx ? "x" : "z";
+  const len = 2 + 2 * size, half = Math.floor(len / 2), r = size === 1 ? 1 : size;
+  let axisY = r, output: V3 = P(half + 1, 0, r);
+  const { cells } = b.capture(() => {
+    if (kind === "steam") {
+      // 卧式锅炉：圆筒 + 每两格一道箍，尾部炉膛（亮着的高炉），前上方烟囱冒烟
+      const drum = o.block ?? "copper_block";
+      for (let s = -half; s <= half; s++) for (let w = -r; w <= r; w++) for (let y = 0; y <= 2 * r; y++) {
+        if (Math.hypot(w, y - r) > r + 0.5) continue;
+        b.set(P(s, w, y), s === -half ? `blast_furnace[lit=true,facing=${OPPOSITE[facing]}]` : (s - half) % 2 === 0 && s !== half ? "cut_copper" : drum);
+      }
+      const h = o.stack ?? 2 + size;
+      for (let y = 2 * r + 1; y <= 2 * r + h; y++) b.set(P(half - 1, 0, y), "copper_grate");
+      if (h) b.set(P(half - 1, 0, 2 * r + h + 1), "campfire[lit=true]");
+      b.set(P(half + 1, 0, r), "lightning_rod", { facing });
+    } else if (kind === "diesel") {
+      // 缸体 + 顶上一排活塞（缸）+ 排气管
+      const blk = o.block ?? "iron_block", w0 = Math.max(1, size);
+      for (let s = -half; s <= half; s++) for (let w = -w0; w <= w0; w++) for (let y = 0; y < 1 + size; y++) b.set(P(s, w, y), y === 0 ? "polished_deepslate" : blk);
+      for (let s = -half + 1; s < half; s += 1) b.set(P(s, 0, 1 + size), "piston[facing=up]");
+      const h = o.stack ?? 1 + size;
+      for (let y = 1 + size; y <= size + h; y++) b.set(P(-half, w0, y), "lightning_rod", { facing: "up" });
+      axisY = 1; output = P(half + 1, 0, 1);
+      b.set(output, "lightning_rod", { facing });
+    } else if (kind === "arcane") {
+      // 晶体柱 + 玻璃罩 + 上下光棒；四角铜框
+      const core = o.block ?? "amethyst_block", H = 2 * r + 1;
+      for (let s = -r; s <= r; s++) for (let w = -r; w <= r; w++) for (let y = 0; y <= H; y++) {
+        const edge = Math.abs(s) === r && Math.abs(w) === r;
+        if (y === 0 || y === H) b.set(P(s, w, y), edge ? "oxidized_cut_copper" : "smooth_quartz_slab" + (y === H ? "[type=top]" : ""));
+        else if (edge) b.set(P(s, w, y), "oxidized_copper_grate");
+        else if (s === 0 && w === 0) b.set(P(s, w, y), core);
+        else b.set(P(s, w, y), Math.abs(s) === r || Math.abs(w) === r ? "glass" : null);
+      }
+      b.set(P(0, 0, H + 1), "end_rod[facing=up]");
+      b.set(P(0, 0, -1), "end_rod[facing=down]");
+      output = P(r + 1, 0, r); axisY = r;
+      b.set(output, "end_rod", { facing });
+    } else {
+      // 发条：簧盒 + 两侧齿轮
+      const blk = o.block ?? "copper_block";
+      for (let s = -1; s <= 1; s++) for (let w = -size; w <= size; w++) for (let y = 0; y <= 2; y++) b.set(P(s, w, y), blk);
+      for (const side of [-1, 1]) for (const [ds, dy] of [[0, 0], [0, 1], [0, 2], [-1, 1], [1, 1]]) b.set(P(ds, side * (size + 1), dy), ds === 0 && dy === 1 ? "copper_block" : "cut_copper");
+      output = P(2, 0, 1); axisY = 1;
+      b.set(output, "lightning_rod", { facing });
+    }
+  });
+  const kW = o.kW ?? SOURCE_KW[kind] * size * size;
+  b.part("power", { at: o.at, cells, name: o.name ?? kind, data: { source: kind, kW, facing } });
+  return { output, kW, axisY, kind, size };
+}
+
+export interface ShaftOptions extends Omit<PipeOptions, "carries"> {}
+/** 传动轴：同 pipe 的直角折线，默认磨制玄武岩（顺轴向的整格轴，1 格 = 1 m 时锁链细得看不见）+ 铜接头，登记为传动部件，把 engine 的 output 接到螺旋桨 / 机器 */
+export function shaft(b: B, o: ShaftOptions) {
+  return pipe(b, { ...o, block: o.block ?? "polished_basalt", joint: o.joint ?? "copper_block", carries: "torque" });
+}
+
+/**
+ * 声明整机（飞艇 / 船 / 机器）：之后的机械分析就针对它。传 fn 时 fn 里放的方块就是这台机器（飞艇自动按 aloft 处理悬空），
+ * 不传 fn 则整个建筑（除地形）都算。facing 为船首方向。
+ */
+export function craft<T>(b: B, cfg: CraftConfig, fn?: () => T): T | undefined {
+  if (b.meta.craft) b.warn("craft() 只能声明一台机器，后一次覆盖前一次");
+  const c: CraftConfig = { ...cfg };
+  if (c.facing) c.facing = b.worldProps({ facing: c.facing }).facing as Dir;
+  b.meta.craft = c;
+  if (!fn) { b.meta.craftCells = null; return undefined; }
+  const run = () => b.capture(fn);
+  const { cells, result } = cfg.kind === "airship" ? b.aloft(run) : run();
+  b.meta.craftCells = cells;
+  return result;
+}

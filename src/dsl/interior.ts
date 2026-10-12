@@ -3,6 +3,7 @@ import type { Dir } from "../core/state.js";
 import { CW, DIR_VEC, OPPOSITE } from "../core/state.js";
 import type { Rect, V2, V3 } from "./builder.js";
 import type { Dsl } from "./index.js";
+import { decorate, type Theme } from "./decor.js";
 
 export type RoomUse = "worship" | "chapel" | "living" | "bedroom" | "kitchen" | "dining" | "tavern" | "storage" | "shop" | "study" | "library" | "throne" | "smithy" | "corridor"
   | "helm" | "engine" | "cabin" | "bunks" | "arcane" | "observation" | "workshop";
@@ -21,6 +22,10 @@ export interface RoomSpec {
   rect: Rect;
   /** 房间的「里侧」（祭坛、床头、柜台背后所靠的墙），默认 north */
   back?: Dir;
+  /** 在房间这一侧（或几侧）的墙线中点开门（外墙也开）：不和别的房间共墙、要直通室外/走廊的房间用 */
+  door?: Dir | Dir[];
+  /** 这一间的软装密度（覆盖 floorplan.decor） */
+  decor?: number | false;
 }
 export interface FloorplanOptions {
   /** 建筑外墙轮廓（外墙由 facade/room/hall 砌；这里只砌内部隔墙）；给了 clip 时可省略 */
@@ -34,10 +39,14 @@ export interface FloorplanOptions {
   rooms: RoomSpec[];
   /** 隔墙方块、柱木材族（默认取风格的 plaster / wood） */
   wall?: string; wood?: string;
-  /** 相邻房间共用墙上自动开门洞（默认 true） */
-  doors?: boolean;
+  /** 相邻房间共用墙上自动开门（默认 true = 1×2 门洞；"door" = 装上风格的门） */
+  doors?: boolean | "door";
   /** 按用途摆家具（默认 true） */
   furnish?: boolean;
+  /** 软装（decorate）密度 0–1，默认 0.5；false 不要 */
+  decor?: number | false;
+  /** 软装主题（默认跟随风格） */
+  theme?: string | Partial<Theme>;
 }
 export interface RoomMeta { name: string; use: string; rect: Rect; y: number; height: number }
 
@@ -88,7 +97,22 @@ export function floorplan(b: Dsl, o: FloorplanOptions) {
     if (!shared.length) continue;
     shared.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
     const [x, z] = shared[Math.floor(shared.length / 2)];
+    opening(x, z);
+  }
+  // 指定方向的门（含外墙）：该侧墙线中点
+  for (const r of rooms) for (const d of r.door === undefined ? [] : Array.isArray(r.door) ? r.door : [r.door]) {
+    const [[a, c], [bx, dd]] = r.rect;
+    const [x, z] = d === "north" ? [Math.floor((a + bx) / 2), c] : d === "south" ? [Math.floor((a + bx) / 2), dd] : d === "west" ? [a, Math.floor((c + dd) / 2)] : [bx, Math.floor((c + dd) / 2)];
+    if (clip && !clip.has(`${x - DIR_VEC[d][0]},${z - DIR_VEC[d][1]}`)) { b.issue("bad_door", `房间 ${r.name} 的 ${d} 门落在可用平面之外`); continue; }
+    opening(x, z, d);
+  }
+  function opening(x: number, z: number, facing?: Dir) {
     b.set([x, o.y, z], null); b.set([x, o.y + 1, z], null);
+    if (o.doors === "door") {
+      // 墙线沿 z 走（门洞上下两格是墙）→ 门朝东西；否则朝南北
+      const f = facing ?? (wallCells.has(`${x},${z - 1}`) || wallCells.has(`${x},${z + 1}`) ? "east" : "south");
+      b.door({ at: [x, o.y, z], facing: f });
+    }
     doorways.push([x, o.y, z]);
   }
   // 家具与登记
@@ -96,7 +120,8 @@ export function floorplan(b: Dsl, o: FloorplanOptions) {
     const [[a, c], [bx, d]] = r.rect, inner: Rect = [[a + 1, c + 1], [bx - 1, d - 1]];
     const use = r.use ? resolveUse(r.use) : undefined;
     if (r.use && !use) b.issue("unknown_use", `房间 ${r.name} 的用途 "${r.use}" 不认识，可选: ${ROOM_USES.join(" / ")}`);
-    if (o.furnish !== false && use) furnish(b, { rect: inner, y: o.y, use, back: r.back ?? "north", wood, height: H, mask: o.clip });
+    const decor = r.decor ?? o.decor ?? 0.5;
+    if (o.furnish !== false && use) furnish(b, { rect: inner, y: o.y, use, back: r.back ?? "north", wood, height: H, mask: o.clip, decor, theme: o.theme });
     const w0 = b.toWorld(inner[0][0], o.y, inner[0][1]), w1 = b.toWorld(inner[1][0], o.y, inner[1][1]);
     (b.meta as any).rooms.push({ name: r.name, use: use ?? r.use ?? "room", rect: [[Math.min(w0[0], w1[0]), Math.min(w0[2], w1[2])], [Math.max(w0[0], w1[0]), Math.max(w0[2], w1[2])]], y: w0[1], height: H } satisfies RoomMeta);
   }
@@ -104,7 +129,7 @@ export function floorplan(b: Dsl, o: FloorplanOptions) {
 }
 
 /** 门洞、外门旁边的格子不放家具（留出通道） */
-function keepClear(b: Dsl, x: number, y: number, z: number) {
+export function keepClear(b: Dsl, x: number, y: number, z: number) {
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
     const s = b.get([x + dx, y, z + dz]), above = b.get([x + dx, y + 1, z + dz]);
     if (s === null && above === null && b.get([x + dx, y - 1, z + dz]) !== null) {
@@ -124,6 +149,9 @@ export interface FurnishOptions {
   mask?: V2[];
   /** 天花板吊灯，默认 true（"none" 不要；也可指定方块，如 "soul_lantern"） */
   light?: boolean | string;
+  /** 摆完家具后接着做软装（decorate）的密度 0–1；默认 0.5，false 不要 */
+  decor?: number | false;
+  theme?: string | Partial<Theme>;
 }
 /** 按用途布置家具（只沿墙和中央摆放，门洞旁留空，保证能走进去） */
 export function furnish(b: Dsl, o: FurnishOptions) {
@@ -139,10 +167,13 @@ export function furnish(b: Dsl, o: FurnishOptions) {
   };
   // 靠里侧墙的一排格子（沿墙方向 t），以及离里墙 k 格的一排。
   // 不规则平面（mask）里「墙」是弯的：每一列从里侧往外数第 k 个可用格，家具顺着船壳/圆墙摆
+  // clip 常把船壳墙格也算进来：摆家具前就有方块的格当墙，不算可用格
+  const walled = new Set<string>();
+  if (mask) for (const k of mask) { const [x, z] = k.split(",").map(Number); if (x >= x1 && x <= x2 && z >= z1 && z <= z2 && !b.isEmpty([x, y, z])) walled.add(k); }
   const nth = (cells: V2[], k: number): V2 | null => {
     if (!mask) return cells[k] ?? null;
     let i = 0;
-    for (const c of cells) if (mask.has(`${c[0]},${c[1]}`)) { if (i === k) return c; i++; }
+    for (const c of cells) { const key = `${c[0]},${c[1]}`; if (mask.has(key) && !walled.has(key)) { if (i === k) return c; i++; } }
     return null;
   };
   const line = (fixedX: boolean, along: number, fromHi: boolean): V2[] => {
@@ -337,9 +368,11 @@ export function furnish(b: Dsl, o: FurnishOptions) {
       if ((bz ? W : D) >= 7) lines.push(row((bz ? D : W) - 1));
       for (const r0 of lines) {
         const bk = r0 !== lines[0] ? front : back, [ux, uz] = DIR_VEC[bk];
-        for (let i = 0; i < r0.length; i += 2) {
+        // 放下一张隔一格再放；放不下就试下一格（窄的弯墙舱室里能放下的列不一定在偶数位）
+        for (let i = 0; i < r0.length; i++) {
           const [x, z] = r0[i], fx = x - ux, fz = z - uz;
           if (!b.isEmpty([x, y, z]) || !b.isEmpty([fx, y, fz]) || keepClear(b, x, y, z) || keepClear(b, fx, y, fz) || (mask && (!mask.has(`${x},${z}`) || !mask.has(`${fx},${fz}`)))) continue;
+          i++;
           b.set([x, y, z], "white_bed", { part: "head", facing: bk }); b.set([fx, y, fz], "white_bed", { part: "foot", facing: bk }); n += 2;
           if (stack && b.isEmpty([x, y + 2, z]) && b.isEmpty([fx, y + 2, fz])) {
             b.set([x, y + 1, z], `${wood}_slab`, { type: "top" }); b.set([fx, y + 1, fz], `${wood}_slab`, { type: "top" });
@@ -384,6 +417,10 @@ export function furnish(b: Dsl, o: FurnishOptions) {
     if (b.get([lx, ly + 1, lz]) !== null && b.isEmpty([lx, ly, lz]) && b.isEmpty([lx, ly - 1, lz]) && (!mask || mask.has(`${lx},${lz}`))) {
       b.set([lx, ly, lz], light, /lantern/.test(light) ? { hanging: "true" } : undefined); n++;
     }
+  }
+  if (o.decor !== false && use !== "corridor") {
+    const d = decorate(b, { rect: [[x1, z1], [x2, z2]], y, height: o.height, use, mask: o.mask, density: o.decor ?? 0.5, theme: o.theme, light: light === "none" ? false : o.height ? (light as string) : false });
+    n += d.rug + d.wall + d.corners + d.tables + d.beams + d.lights;
   }
   return n;
 }

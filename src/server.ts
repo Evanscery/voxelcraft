@@ -87,7 +87,7 @@ async function interiorRenders(model: ModelData, rooms: RoomInfo[], focus: { min
   const ys = [...new Set(rooms.map(r => r.y))].sort((a, c) => a - c), levels: number[] = [];
   for (const y of ys) if (!levels.length || y - levels[levels.length - 1] > 2) levels.push(y);
   const center = (r: RoomInfo) => r.rect ? [Math.round((r.rect[0][0] + r.rect[1][0]) / 2), r.y, Math.round((r.rect[0][1] + r.rect[1][1]) / 2)] : null;
-  const labels = rooms.flatMap(r => { const c = center(r); return c ? [{ at: c, text: r.name, size: 14 }] : []; });
+  const labels = rooms.flatMap(r => { const c = center(r); return c ? [{ at: c, text: r.name, alt: r.use, size: 14 }] : []; });
   const plan = join(dir, `${prefix}-plan.jpg`);
   writeFileSync(plan, await render(model, { kind: "plans", levels: levels.slice(0, 4).map((y, i) => ({ at: y + 1, title: `L${i + 1}  y=${y}` })), labels, focus, clip: clipFor(focus, site ? 4 : undefined), panel: levels.length > 1 ? 800 : 1000, title: `${name} — floor plans (${levels.length} level${levels.length > 1 ? "s" : ""})` }));
   files.push(plan);
@@ -205,6 +205,9 @@ server.registerTool("voxel_build", {
     pillars: a.pillars, symmetry: a.symmetry,
     ...(a.interior ? { rooms: a.interior.rooms.map((r: any) => `${r.name}(${r.use}) ${r.area}格${r.reachable ? "" : " ✗走不进"}`) } : {}),
     ...(a.site ? { site_integration: a.site } : {}),
+    ...(r.report.focals ? { focals: r.report.focals.map((f: any) => f.name), focal_hint: "作品较大：成品与评论员会额外出这些区域的特写；用 b.focal(name, box) 指定最想被看清的地方" } : {}),
+    ...(r.report.prefabs ? { prefabs: r.report.prefabs } : {}),
+    ...(a.mech ? { mech: { ...a.mech, propulsion: a.mech.propulsion && { ...a.mech.propulsion, list: undefined } } } : {}),
     diff: { ...diff, ratio: Math.round(ratio * 1000) / 1000 },
     logs: r.report.logs.length ? r.report.logs : undefined,
     exec_ms: r.report.execMs,
@@ -261,11 +264,17 @@ async function critique(s: RunState): Promise<string> {
   const iterDir = dirname(s.lastModel), model: ModelData = JSON.parse(readFileSync(s.lastModel, "utf8"));
   const focusBox = focusFor(s.lastModel), clip = clipFor(focusBox, s.site ? 40 : undefined);
   const imgs = [join(iterDir, "critic-se.jpg"), join(iterDir, "critic-nw.jpg"), join(iterDir, "sheet.jpg")];
+  const build = existsSync(join(iterDir, "build.json")) ? JSON.parse(readFileSync(join(iterDir, "build.json"), "utf8")) : undefined;
+  const analysis = build?.analysis, details: string[] = [];
   try {
     writeFileSync(imgs[0], await render(model, { kind: "beauty", width: 1400, height: 900, focus: focusBox, clip }));
     writeFileSync(imgs[1], await render(model, { kind: "beauty", width: 1400, height: 900, yaw: -135, focus: focusBox, clip }));
+    for (const [i, f] of ((build?.focals ?? []) as { name: string; min: number[]; max: number[] }[]).slice(0, 2).entries()) {
+      const p = join(iterDir, `critic-detail-${i + 1}.jpg`);
+      writeFileSync(p, await render(model, { kind: "beauty", width: 1200, height: 800, focus: f, clip: clipFor(f, 6), title: `特写：${f.name}` }));
+      details.push(p);
+    }
   } catch (e: any) { return `评论员渲染失败: ${e.message}`; }
-  const analysis = existsSync(join(iterDir, "build.json")) ? JSON.parse(readFileSync(join(iterDir, "build.json"), "utf8")).analysis : undefined;
   const metrics = analysis?.site;
   // 有登记房间时，评论员也看室内（分层平面、纵剖、剖切透视）
   let inner: string[] = [];
@@ -274,7 +283,9 @@ async function critique(s: RunState): Promise<string> {
     "你是一位严格、直言不讳的建筑评论员，同时精通 Minecraft 建筑。下面是一个体素建筑的需求原文，以及它当前的渲染图。建造者只剩最后一次修改机会，你的意见要能直接照做。",
     "", "【需求】", s.prompt, "",
     `请用 Read 工具查看这些图片：${imgs.filter(existsSync).join("、")}（前两张为东南、西北方向的成品透视，第三张为正/侧/顶正交 + 透视四视图，刻度为方块坐标，+x 东、+z 南）。`,
+    details.length ? `特写图：${details.join("、")}（作品较大，整体图上细节太小；这几张是局部近景，细节与材质以它们为准）。` : "",
     inner.length ? `室内图：${inner.join("、")}（分层平面剖切，标了房间名；沿长轴的纵剖面；剖切透视）。室内也要评：分区是否合理、动线是否通、陈设能否看出房间用途、光线。` : "",
+    analysis?.mech ? `\n【机械自动分析】${JSON.stringify({ mass: analysis.mech.mass, lift: analysis.mech.lift, hydro: analysis.mech.hydro, balance: analysis.mech.balance, vmaxKmh: analysis.mech.propulsion?.vmaxKmh, control: analysis.mech.control })}（1 格 = 1 m。数值问题已直接告诉建造者；你只评它看起来是否可信：气囊与吊舱的比例、推进器与尾翼的位置、动力从哪来、重物挂在哪）` : "",
     metrics ? `\n【地形融合自动指标】${JSON.stringify({ ...metrics, ops: undefined })}（cut/fill 为挖填方块数，trees.partial 为被切成半截的树）` : "",
     "", "只根据图像评价（不要看任何代码或其他文件）。输出：",
     "1. 做得好的 2–3 点（修改时要保住的）。",
@@ -362,6 +373,9 @@ server.registerTool("voxel_finish", {
     const rooms: RoomInfo[] | undefined = existsSync(lastBuild) ? JSON.parse(readFileSync(lastBuild, "utf8")).analysis?.interior?.rooms : undefined;
     // 室内：分层平面（final-plan.jpg）、纵剖面（final-section.jpg）、剖切透视（final-interior.jpg）
     if (rooms?.length) await interiorRenders(model, rooms, focus, !!s.site, dir, "final", s.name);
+    // 大作品：特写区域（b.focal 标的，或自动挑的最密处 / 最高处）各出一张近景
+    const focals: { name: string; min: number[]; max: number[] }[] = existsSync(lastBuild) ? JSON.parse(readFileSync(lastBuild, "utf8")).focals ?? [] : [];
+    for (const [i, f] of focals.slice(0, 3).entries()) writeFileSync(join(dir, `final-detail-${i + 1}.jpg`), await render(model, { kind: "beauty", width: 1400, height: 900, yaw: yaw0, focus: f, clip: clipFor(f, 6), title: `${s.name} — 特写：${f.name}` }));
     // 场地任务再出一张全场地鸟瞰：看建筑在整座山里的位置与尺度
     if (s.site) {
       // 从下坡（视野开阔）一侧拍：建筑与身后的山体、脚下的谷地同框
@@ -370,6 +384,8 @@ server.registerTool("voxel_finish", {
     }
   } catch (e: any) { content.push(text(`成品渲染失败: ${e.message}`)); }
   writeViewer(model, join(dir, "viewer.html"), s.name);
+  // 机械分析报告（声明了 craft 的作品）
+  try { const mech = existsSync(lastBuild) ? JSON.parse(readFileSync(lastBuild, "utf8")).analysis?.mech : undefined; if (mech) writeFileSync(join(dir, "final-mech.json"), JSON.stringify(mech, null, 1)); } catch { /* 可选 */ }
   // 蓝图导出（Litematica / WorldEdit / Create / MineColonies）+ 材料清单
   let blueprints: { files: string[]; warnings: string[] } | undefined;
   const lastExport = join(dirname(s.lastModel), "export.json");

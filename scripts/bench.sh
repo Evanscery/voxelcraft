@@ -39,7 +39,9 @@ else
   [ -f "$RUN/final-plan.jpg" ] && IMGS="$IMGS、$RUN/final-plan.jpg（分层平面剖切图，标房间名）"
   [ -f "$RUN/final-section.jpg" ] && IMGS="$IMGS、$RUN/final-section.jpg（沿长轴纵剖面）"
   [ -f "$RUN/final-interior.jpg" ] && IMGS="$IMGS、$RUN/final-interior.jpg（剖切透视，看室内陈设）"
+  for d in "$RUN"/final-detail-*.jpg; do [ -f "$d" ] && IMGS="$IMGS、$d（局部特写）"; done
   METRICS=$(node -e 'try{const b=require(process.argv[1]);const s=b.analysis&&b.analysis.site;if(s){delete s.ops;console.log(JSON.stringify(s))}}catch{}' "$RUN/final-build.json")
+  MECH=$(node -e 'try{const m=require(process.argv[1]);console.log(JSON.stringify({mass:m.mass,lift:m.lift,hydro:m.hydro,power:m.power,vmaxKmh:m.propulsion&&m.propulsion.vmaxKmh,balance:m.balance,control:m.control}))}catch{}' "$RUN/final-mech.json" 2>/dev/null)
   JUDGE="你是一位严格的建筑评审，熟悉东西方各类建筑和 Minecraft 建筑。目标建筑的需求如下：
 
 $(cat "$T/prompt.md")
@@ -47,7 +49,8 @@ $(cat "$T/prompt.md")
 评分标准：
 $(cat "$T/rubric.md")
 ${METRICS:+
-地形融合自动指标（参考）：$METRICS}
+地形融合自动指标（参考）：$METRICS}${MECH:+
+机械自动分析（参考，1 格 = 1 m）：$MECH}
 
 ${SITE:+场地是给定的：不要评价或扣分于场地本身的属性（坡度缓急、高差大小、位置、地貌是否有戏剧性），只评价建筑如何利用并衔接这块地形。
 }请用 Read 工具查看这些图：$IMGS。先写优点与问题（定性评价是主要输出），再按标准打分；只评价图像，不需要看任何代码。"

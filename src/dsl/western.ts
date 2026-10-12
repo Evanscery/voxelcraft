@@ -593,9 +593,11 @@ export function ship(b: B, o: ShipOptions) {
     const sec = 1 - 0.35 * Math.max(0, (deck - y) / (deck - keel)); // 越往下越窄
     return Math.max(0, ((beam - 1) / 2) * plan * sec);
   };
+  const vol: V3[] = [];
   for (let s = -Math.floor(half); s <= Math.ceil(half); s++) for (let y = keel; y <= deck + 1; y++) {
     const hw = Math.round(hwAt(s, Math.min(y, deck)));
     for (let w = -hw; w <= hw; w++) {
+      if (y <= deck) vol.push(P(s, w, y));
       // 船壳：两舷、船底、首尾两端（相邻站位更窄处也要封口）
       const shell = Math.abs(w) === hw || y === keel || Math.abs(w) > Math.round(hwAt(s + 1, Math.min(y, deck))) || Math.abs(w) > Math.round(hwAt(s - 1, Math.min(y, deck))) || Math.abs(s) === Math.ceil(half) || Math.abs(s) === Math.floor(half);
       if (y === deck) set(P(s, w, y), Math.abs(w) === hw ? log : planks, Math.abs(w) === hw ? { axis: fx ? "x" : "z" } : undefined);
@@ -609,11 +611,14 @@ export function ship(b: B, o: ShipOptions) {
     for (let y = deck + 1; y <= deck + H - i * 3; y++) set(P(s, 0, y), log, { axis: "y" });
     const sw = Math.max(1, Math.round(((beam - 1) / 2) * 0.9 + 1) - i), top = deck + H - i * 3 - 1, bottom = deck + Math.round(H * 0.35);
     // 帆挂在横桁前一格，顶行与横桁面相接
-    for (let y = bottom; y <= top; y++) for (let w = -sw; w <= sw; w++) if (w !== 0) set(P(s + 1, w, y), sail);
+    const sailCells: V3[] = [];
+    for (let y = bottom; y <= top; y++) for (let w = -sw; w <= sw; w++) if (w !== 0) { set(P(s + 1, w, y), sail); sailCells.push(P(s + 1, w, y)); }
+    b.part("thruster", { at: P(s, 0, deck + 1), cells: sailCells, name: "帆", data: { facing, sail: sailCells.length, self: true } });
     for (let w = -sw - 1; w <= sw + 1; w++) if (w !== 0) set(P(s, w, top), log, { axis: fx ? "z" : "x" });
   }
   // 船首斜桅：阶梯上扬，每级补一格保证面相接
   for (let k = 1; k <= Math.round(L / 6); k++) for (let y = deck + 1 + Math.floor((k - 1) / 2); y <= deck + 1 + Math.floor(k / 2); y++) set(P(Math.ceil(half) + k, 0, y), woodPart(wood, "fence"));
+  b.part("hull", { at: P(0, 0, deck), cells: vol, data: { deck: b.toWorld(0, deck, 0)[1], facing, length: L, beam } });
   if (hits.length) b.issue("ship_collision", `ship 与已有构件重叠 ${hits.length} 格（如 [${hits[0].join(",")}]）：把船挪开（船宽 ${beam}、长 ${L}，帆比船宽两侧各多约 1 格）`);
   return { deck, length: L };
   });

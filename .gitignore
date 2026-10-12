@@ -9,3 +9,4 @@ bench/runs/**/*.err
 bench/runs/**/work/
 voxel-runs/
 bench/report.html
+.tools/

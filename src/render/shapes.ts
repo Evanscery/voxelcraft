@@ -2,6 +2,7 @@
 // 以及液体（水、岩浆）与完全未知方块的回退。
 import type { Props } from "../core/state.js";
 import { boxQuads, type Face, type FaceDef, type RawQuad } from "./geometry.js";
+import { PAINTINGS, paintingTone } from "../core/paintings.js";
 
 const all = (tex: string, extra: Partial<FaceDef> = {}): Partial<Record<Face, FaceDef>> =>
   Object.fromEntries((["down", "up", "north", "south", "west", "east"] as Face[]).map(f => [f, { tex, ...extra }]));
@@ -21,6 +22,13 @@ function mobShape(id: string, props: Props): RawQuad[] {
     if (id.includes("chest")) q.push(...box([3, 2, 12], [13, 12, 20], "oak_planks"));
     return q;
   }
+  // 挂墙实体：几何按「朝南」（墙在北侧）画，yaw 旋到实际朝向；画按变体尺寸向右、向上展开
+  if (id === "painting") {
+    const v = String(props.v ?? "kebab"), [w, h] = PAINTINGS[v] ?? [1, 1], tone = paintingTone(v), x0 = 0, x1 = 16 * w, y1 = 16 * h;
+    return [box([x0, 0, 0], [x1, y1, 0.6], "dark_oak_planks"), box([x0 + 1, y1 * 0.45, 0.6], [x1 - 1, y1 - 1, 1], tone[0]), box([x0 + 1, 1, 0.6], [x1 - 1, y1 * 0.45, 1], tone[1]),
+      box([x0 + 16 * w * 0.35, y1 * 0.3, 0.8], [x0 + 16 * w * 0.6, y1 * 0.7, 1.1], tone[2])].flat();
+  }
+  if (id === "item_frame" || id === "glow_item_frame") return [box([2, 2, 0], [14, 14, 1], id === "glow_item_frame" ? "glowstone" : "birch_planks"), box([5, 5, 1], [11, 11, 1.6], "red_terracotta")].flat();
   if (id === "armor_stand") return [box([7, 0, 7], [9, 22, 9], "oak_planks"), box([2, 22, 6], [14, 24, 10], "oak_planks"), box([4, 24, 4], [12, 32, 12], "smooth_stone")].flat();
   return box([4, 0, 4], [12, 12, 12], "white_wool");
 }

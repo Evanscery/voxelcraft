@@ -1,5 +1,5 @@
 // 驱动无头 Chromium（SwiftShader 软件 WebGL）渲染模型。浏览器常驻复用，空闲 5 分钟后关闭。
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,15 @@ import type { Job } from "./page/main.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SYSLIBS = process.env.VOXELCRAFT_SYSLIBS ?? join(homedir(), ".local/share/voxelcraft/syslibs");
+/** 额外字体目录（中文标签用 CJK 字体）：VOXELCRAFT_FONTS，缺省为仓库的 .tools/fonts；没有就不管，页面会回退成英文标签 */
+const FONTS = process.env.VOXELCRAFT_FONTS ?? [join(here, "../.tools/fonts"), join(here, "../../.tools/fonts")].find(d => existsSync(d));
+
+/** 给 Chromium 一份 fontconfig：系统配置 + 额外字体目录（不往用户目录装任何东西） */
+function fontConfig(dir: string) {
+  const conf = join(dir, "fonts.conf");
+  if (!existsSync(conf)) writeFileSync(conf, `<?xml version="1.0"?>\n<!DOCTYPE fontconfig SYSTEM "fonts.dtd">\n<fontconfig>\n  <include ignore_missing="yes">/etc/fonts/fonts.conf</include>\n  <dir>${dir}</dir>\n  <cachedir>${join(dir, "cache")}</cachedir>\n</fontconfig>\n`);
+  return conf;
+}
 
 let browser: Browser | null = null;
 let idle: NodeJS.Timeout | null = null;
@@ -23,6 +32,7 @@ async function getBrowser(): Promise<Browser> {
   const lib = join(SYSLIBS, "lib");
   const env = { ...process.env } as Record<string, string>;
   if (existsSync(lib)) env.LD_LIBRARY_PATH = [lib, env.LD_LIBRARY_PATH].filter(Boolean).join(":");
+  if (FONTS && existsSync(FONTS) && !env.FONTCONFIG_FILE) env.FONTCONFIG_FILE = fontConfig(FONTS);
   browser = await chromium.launch({
     headless: true, env,
     args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--disable-dev-shm-usage"],
@@ -94,7 +104,9 @@ export function withEntities(model: ModelData): ModelData {
     const x = Math.floor(e.pos[0]), z = Math.floor(e.pos[2]), y = Math.round(e.pos[1]);
     if (w.get(x, y, z)) continue;
     const id = e.id.replace(/^minecraft:/, "").replace(/:/g, "_");
-    w.set(x, y, z, `${ENTITY_NS}${id}[dy=${Math.round((e.pos[1] - y) * 16)},rotation=${Math.round(((e.yaw ?? 0) % 360) / 22.5) & 15}]`);
+    // 画的变体（决定尺寸）随实体名带进渲染
+    const variant = (e.nbt as any)?.value?.variant?.value as string | undefined;
+    w.set(x, y, z, `${ENTITY_NS}${id}[dy=${Math.round((e.pos[1] - y) * 16)},rotation=${Math.round(((e.yaw ?? 0) % 360) / 22.5) & 15}${variant ? `,v=${variant.replace(/^minecraft:/, "")}` : ""}]`);
   }
   const out = w.toModel();
   return { ...out, colors: model.colors };

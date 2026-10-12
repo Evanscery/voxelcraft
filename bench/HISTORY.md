@@ -662,3 +662,41 @@
 - 房间名用英文，因为平面图渲染器显示不了中文。
 
 ![final](runs/20261010-143223-t7-airship-final/airship-20261010-143258/final.jpg)
+
+## 20261012-152811-t7-airship-p4-mech
+
+- **任务**：T7 幻想蒸汽朋克魔法飞艇（天空，无场地；载具 + 功能分区 + 机械可信）
+- **评委总评**：轮廓、配平和分区都到位，魔法核心抢眼，但推进器和机械几乎隐形，砂岩鼓包气囊和房屋式上层建筑让蒸汽朋克飞艇的质感停留在业余到中等之间。 / Silhouette and magic core are clear and the rooms are roughly complete, but propellers and visible steampunk machinery are almost missing and the envelope reads as sandstone - a recognizable but amateur fantasy airship.
+- **优点**：Airship silhouette reads at a glance: cigar-shaped envelope (~67 blocks) + ship-shaped gondola + chain suspension + cruciform tail, consistent across all views；Envelope has 7-8 copper hoop ribs plus dorsal/ventral spines, so the framework reads; rounded nose, tail tapers into the fins；Magic core is the clear visual focus: glowing pink-violet glass chamber at midships with amethyst clusters on top, and an amethyst column rising into the envelope underside, linking it to lift；Reasonable zoning: bridge in the bow deckhouse with large windows, engine room aft on the lower level near the stern propeller, cargo hold at the bottom, crew bunks in a row on the middle level, captain's cabin at the bow; three levels with stairs between them
+- **主要问题**：Propellers are nearly invisible: only a few dark wood blocks on the hull sides and a lone vertical plank at the stern; no blades, hubs or drive shafts readable, so the engine-to-propeller power path does not show in the images；Weak steampunk material palette and machinery: almost entirely copper-colored blocks + dark wood, very little brass or iron; no exposed pipes, gears, pistons or gauges; the boiler is just a pink terracotta block (looks like a cabinet); funnels are two plain black-brick posts；Envelope skin reads as sandstone/sand, not fabric; heavy staircase jaggies and a lumpy surface, not streamlined enough; no gore stripes, only hoop ribs；Room labels in the plan and cutaway render as tofu boxes, so room names cannot be checked; kitchen/dining and the observation gallery cannot be located with confidence, and the aft deckhouse's purpose is unclear；Lower level largely empty with sparse cargo-hold furnishing; 3-4 block ceilings with few lights, so the lower decks in the cutaway look dark and cramped
+- **参考分**：29.5/50（2 位评委：31 / 28，取中位数）（造型 6 · 功能分区 6.5 · 机械与魔法 5.5 · 细节与室内 5 · 比例与构图 6.5）
+- **自动指标**：方块 8298，建筑 67×47×27，悬空 0，柱 0（未落地 0），issues 1
+- **过程**：迭代 2，脚本失败 0，自评 6.5，14 轮 / 10.2 分钟 / $1.95；工具 start×1 build×2 render×1 finish×1
+- **builder 自述**：紫晶号：总长 67 格的蒸汽朋克魔法飞艇，艇首朝东。
+外形：66×半径 11 的沙色帆布气囊，铜色环向肋骨和顶 / 底纵梁，艇尾十字尾翼带铜边。下方吊一条 42 格长的深色橡木船身，两者之间有约 6 格空隙，能看见 V 形链条吊索、舷侧铁栏斜撑和核心晶柱。
+机械分析全部通过：
+- 浮力：arcane 浮升 83 t，整机 66 t，余量 17 t；
+- 配平：重心在浮心下方 22.6 m，俯仰 -1.6°；
+- 动力：两台发动机都接到了螺旋桨，没有空转；
+- 尾翼：148 m²，需要 55 m²；
+- 驾驶舱：在艇首前方 16 m。
+动力链：船中甲板的紫晶反应炉经传动轴横穿核心舱，驱动两舷铜舱罩里的三叶桨；尾部双层通高锅炉厅里的主锅炉经尾轴驱动尾桨，两根烟囱由铜管接到锅炉。晶柱从核心舱顶插入气囊，象征给浮升以太充能，周围有 4 块悬浮紫晶。
+
+舱室位置：
+- 甲板：船首舰桥（三面大窗、舵轮仪表）、船中魔法核心舱（紫晶玻璃罩、符文地板、东西两门）、船尾观景廊（三面玻璃、长椅朝后），其间是露天甲板。
+- 上层：厨房、餐厅、船长室（自尾向首）。
+- 下层：轮机舱（尾，与上层锅炉厅连成两层高）、货舱、船员舱（首）。
+- 连通：餐厅有楼梯上甲板，厨房有楼梯下轮机舱，相邻舱之间有门。
+
+设计取舍：
+- 船形吊舱很重，所以用 arcane 浮升气体，靠看得见的晶体核心来交代。
+- 初稿时锅炉顶穿了上层楼板、占满了厨房，于是把船尾改成两层通高的锅炉大厅，厨房前移，船员舱移到下层船首。
+
+已知不足：
+- 下层船首太窄，船员舱只有 30 格，诊断报缺床（room_unfurnished）。这一处没修好。
+- 吊舱的层高只有 3 格，舱室偏矮。
+- 舷侧螺旋桨远看仍然有点像十字。
+- 刚性龙骨桁架没有做，吊挂主要靠链条。
+- 气囊尾部被大尾翼包住，略显方正。
+
+![final](runs/20261012-152811-t7-airship-p4-mech/airship-20261012-153259/final.jpg)

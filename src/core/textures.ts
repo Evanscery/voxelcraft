@@ -26,7 +26,9 @@ export function textureNames(): Set<string> {
   cache = new Set(existsSync(dir) ? readdirSync(dir).filter(f => f.endsWith(".png")).map(f => f.slice(0, -4)) : []);
   return cache;
 }
-export const texturesAvailable = () => hasVanillaTextures();
+// 结果只缓存「有」：下载完成前返回 false，之后不再每次读目录（set() 的热路径会频繁调用）
+let avail = false;
+export const texturesAvailable = () => avail || (avail = hasVanillaTextures());
 
 const tinted = (t: string) => (TINT[t] ? `${t}${TINT[t]}` : t);
 const all = (t: string): Faces => ({ up: t, down: t, north: t, south: t, east: t, west: t });

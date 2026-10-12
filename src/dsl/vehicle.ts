@@ -3,7 +3,7 @@
 // 悬在空中的整体（飞艇、浮空岛）放在 b.aloft(() => {...}) 里建，悬空检查只要求它自成一体。
 import { blockInfo } from "../core/blocks.js";
 import { CW, DIR_VEC, parseState, type Dir } from "../core/state.js";
-import type { BlockArg, Builder, Rect, V2, V3 } from "./builder.js";
+import { key3, type BlockArg, type Builder, type Rect, type V2, type V3 } from "./builder.js";
 import { woodPart } from "./style.js";
 
 type B = Builder & { validatorKnows(n: string): boolean };
@@ -61,10 +61,11 @@ export function hull(b: B, o: HullOptions) {
   const shell = (s: number, w: number, y: number) => N18.some(([ds, dy, dw]) => (y + dy <= deck || dy <= 0) && !inVol(s + ds, w + dw, y + dy));
   const levelH = Math.max(3, o.levelHeight ?? 4), nLev = Math.max(0, Math.round(o.levels ?? Math.floor((depth - 2) / levelH)));
   const floors = new Set(Array.from({ length: nLev }, (_, k) => deck - (k + 1) * levelH));
-  const deckCells: V2[] = [], perim: V3[] = [];
+  const deckCells: V2[] = [], perim: V3[] = [], vol: V3[] = [];
   for (let s = sMin; s <= sMax; s++) for (let y = deck - dep(s); y <= deck; y++) for (let w = -W; w <= W; w++) {
     if (!inVol(s, w, y)) continue;
     const p = P(s, w, y), edge = shell(s, w, y);
+    vol.push(p);
     if (y === deck) {
       const rim = !inVol(s + 1, w, y) || !inVol(s - 1, w, y) || !inVol(s, w + 1, y) || !inVol(s, w - 1, y);
       b.set(p, rim ? block : deckBlock);
@@ -109,6 +110,7 @@ export function hull(b: B, o: HullOptions) {
     for (let s = sMin; s <= sMax; s++) if (Math.abs(T(s)) < 0.95) b.set(P(s, 0, deck - dep(s) - 1), keel, isAxis(keel) ? { axis: along } : undefined);
     for (let y = deck - dep(sMax) - 1; y <= deck + 1; y++) b.set(P(sMax, 0, y), keel, isAxis(keel) ? { axis: "y" } : undefined);
   }
+  b.part("hull", { at: P(0, 0, deck), cells: vol, data: { deck: b.toWorld(0, deck, 0)[1], facing, length: L, beam } });
   const xs = deckCells.map(c => c[0]), zs = deckCells.map(c => c[1]);
   return {
     deck, keel: deck - depth - (keel ? 1 : 0), length: L, beam, sMin, sMax,
@@ -153,8 +155,10 @@ export function envelope(b: B, o: EnvelopeOptions) {
   const ribs = o.ribs === false ? null : { every: Math.max(3, o.ribs?.every ?? 6), block: o.ribs?.block ?? b.st.beam };
   const sMin = -Math.ceil(half), sMax = Math.ceil(half), Rw = Math.ceil(R) + 1, Ry = Math.ceil(R * sq) + 1;
   let top = -Infinity;
+  const gas: V3[] = [], skin: V3[] = [];
   for (let s = sMin; s <= sMax; s++) for (let w = -Rw; w <= Rw; w++) for (let dy = -Ry; dy <= Ry; dy++) {
-    if (!inVol(s, w, dy) || !N18.some(([a, c, d]) => !inVol(s + a, w + d, dy + c))) continue;
+    if (!inVol(s, w, dy)) continue;
+    if (!N18.some(([a, c, d]) => !inVol(s + a, w + d, dy + c))) { gas.push(P(s, w, cy + dy)); continue; }
     const x = s + half;
     let blk: BlockArg = block, props: Record<string, string> | undefined;
     if (o.alt && Math.floor(((Math.atan2(dy / sq, w) + Math.PI) / (2 * Math.PI)) * gores) % 2 === 1) blk = o.alt;
@@ -162,6 +166,7 @@ export function envelope(b: B, o: EnvelopeOptions) {
     if (o.nose && x >= L - 1.5) blk = o.nose;
     if (o.tail && x <= 1.5) blk = o.tail;
     b.set(P(s, w, cy + dy), blk, props);
+    skin.push(P(s, w, cy + dy));
     top = Math.max(top, cy + dy);
   }
   // 尾翼：艇尾 1/4 段，越靠尾伸出越多（三角形），外缘一道镶边
@@ -169,18 +174,26 @@ export function envelope(b: B, o: EnvelopeOptions) {
     const f = o.fins ?? {}, size = Math.max(2, Math.round(f.size ?? R * 0.9)), finLen = Math.max(3, Math.round(L * 0.26));
     const fb = f.block ?? woodPart(b.st.wood, "planks"), edge = f.edge ?? ribs?.block ?? fb;
     const dirs: V2[] = (f.count ?? 4) === 3 ? [[0, 1], [1, 0], [-1, 0]] : [[0, 1], [0, -1], [1, 0], [-1, 0]];
+    const vert: V3[] = [], horiz: V3[] = [];
     for (let i = 0; i <= finLen; i++) {
       const s = sMin + 1 + i, r = Math.max(0, rad(s)), out = Math.round(size * (1 - i / (finLen + 1)) + 0.4);
       for (const [dw, ddy] of dirs) {
         const r0 = Math.floor(ddy ? r * sq : r);
         for (let k = r0; k <= r0 + out; k++) {
           const p = P(s, dw * k, cy + ddy * k);
+          if (k > r0) (ddy ? vert : horiz).push(p);
+          skin.push(p);
           b.set(p, k === r0 + out || i === 0 ? edge : fb, isAxis(edge) && (k === r0 + out || i === 0) ? { axis: k === r0 + out ? along : ddy ? "y" : dw ? (along === "x" ? "z" : "x") : "y" } : undefined);
         }
         if (ddy > 0) top = Math.max(top, cy + r0 + out);
       }
     }
+    if (vert.length) b.part("control_surface", { at: P(sMin + 1, 0, cy), cells: vert, name: "垂直尾翼", data: { plane: "vertical" } });
+    if (horiz.length) b.part("control_surface", { at: P(sMin + 1, 0, cy), cells: horiz, name: "水平尾翼", data: { plane: "horizontal" } });
   }
+  // 蒙皮与尾翼不论画成什么方块（陶瓦、混凝土只是颜色），分析时都按织物蒙皮 + 骨架算重
+  const lift = b.part("lift", { at: [cx, cy, cz], cells: gas, name: "气囊", data: { facing, length: L, radius: R } });
+  lift.data.skin = skin.map(p => key3(b.toWorld(p[0], p[1], p[2])));
   return {
     top, bottom: cy - Math.round(R * sq), length: L, radius: R,
     at: (s: number, w: number, dy: number) => P(s, w, cy + dy),
@@ -215,6 +228,8 @@ export interface PropellerOptions {
   shaft?: number; shaftBlock?: string;
   /** 桨叶起始角度（度，默认 0：4 叶时为十字） */
   phase?: number;
+  /** 自带动力（风车式、魔法驱动），不必接到 engine 上 */
+  selfPowered?: boolean;
 }
 /** 螺旋桨 / 旋翼：桨毂 + blades 片桨叶（中段加宽）+ 可选传动轴 */
 export function propeller(b: B, o: PropellerOptions) {
@@ -222,6 +237,7 @@ export function propeller(b: B, o: PropellerOptions) {
   const [u, v] = planeOf(axis), r = Math.max(2, Math.round(o.r ?? 3)), n = Math.max(2, Math.round(o.blades ?? 4));
   const block = o.block ?? woodPart(b.st.wood, "planks"), hub = o.hub ?? (b.st.accent ?? "copper_block");
   const ph = ((o.phase ?? 0) * Math.PI) / 180;
+  const { cells } = b.capture(() => {
   for (let k = 0; k < n; k++) {
     const a = ph + (k * 2 * Math.PI) / n, ca = Math.cos(a), sa = Math.sin(a);
     // 桨叶按 4 邻接折线画（斜向桨叶也面相接，不会被判成悬空碎块）；中段沿旋向一侧加宽一格
@@ -241,6 +257,8 @@ export function propeller(b: B, o: PropellerOptions) {
     const props: Record<string, string> | undefined = sb === "lightning_rod" || sb === "end_rod" ? { facing: facing as string } : isAxis(sb) || sb === "chain" ? { axis } : undefined;
     for (let i = 1; i <= sh; i++) b.set([o.at[0] + d[0] * i, o.at[1] + d[1] * i, o.at[2] + d[2] * i], sb, props);
   }
+  });
+  b.part("thruster", { at: o.at, cells, data: { r, facing, blades: n, self: !!o.selfPowered } });
   return { r, blades: n };
 }
 
@@ -260,8 +278,11 @@ export function gear(b: B, o: GearOptions) {
   // 齿只保留与轮缘（或内侧的齿）共边的格：只在对角处相接的齿会成为悬空碎块
   teethCells.sort((p, q) => p[2] - q[2]);
   for (const [i, j] of teethCells) if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([di, dj]) => body.has(`${i + di},${j + dj}`))) body.add(`${i},${j}`);
-  for (const k of body) { const [i, j] = k.split(",").map(Number); b.set(add(o.at, u, i, v, j), block); }
-  b.set(o.at, hub);
+  const { cells } = b.capture(() => {
+    for (const k of body) { const [i, j] = k.split(",").map(Number); b.set(add(o.at, u, i, v, j), block); }
+    b.set(o.at, hub);
+  });
+  b.part("transmission", { at: o.at, cells, name: "齿轮", data: { carries: "torque" } });
   return { r, teeth };
 }
 
@@ -272,6 +293,8 @@ export interface PipeOptions {
   block?: string;
   /** 折点、端点的接头方块；false 不要 */
   joint?: string | false;
+  /** 机械分析里它算什么：steam 蒸汽/流体管（默认）、torque 传动轴；false 纯装饰（不连通动力） */
+  carries?: "steam" | "torque" | false;
 }
 /** 管道：沿折线的直角管路，细管自动顺着管向，折点加接头 */
 export function pipe(b: B, o: PipeOptions) {
@@ -289,6 +312,7 @@ export function pipe(b: B, o: PipeOptions) {
     pts.push([...p] as V3);
   }
   let n = 0;
+  const { cells } = b.capture(() => {
   for (let i = 0; i + 1 < pts.length; i++) {
     const a = pts[i], c = pts[i + 1], d: V3 = [Math.sign(c[0] - a[0]), Math.sign(c[1] - a[1]), Math.sign(c[2] - a[2])];
     const len = Math.max(Math.abs(c[0] - a[0]), Math.abs(c[1] - a[1]), Math.abs(c[2] - a[2]));
@@ -298,6 +322,8 @@ export function pipe(b: B, o: PipeOptions) {
     for (let k = 0; k <= len; k++) { b.set([a[0] + d[0] * k, a[1] + d[1] * k, a[2] + d[2] * k], block, props); n++; }
   }
   if (joint) for (const p of pts) b.set(p, joint);
+  });
+  if (o.carries !== false) b.part("transmission", { at: pts[0], cells, name: o.carries === "torque" ? "传动轴" : "管道", data: { carries: o.carries ?? "steam" } });
   return { cells: n, corners: pts };
 }
 

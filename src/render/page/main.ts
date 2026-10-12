@@ -20,7 +20,7 @@ export interface Job {
   /** 透视取景的主体包围盒（通常为不含地形的建筑本体）；透视图只取景主体及其周边 margin */
   focus?: { min: number[]; max: number[]; margin?: number };
   /** 在 3D 位置处绘制的文字标签（beauty、single、plans；plans 只画 y 落在该层的） */
-  labels?: { at: number[]; text: string; size?: number }[];
+  labels?: { at: number[]; text: string; alt?: string; size?: number }[];
   /** 只绘制 [min,max] 范围内的方块：场地很大时裁掉远处和深处的地形，避免遮挡建筑 */
   clip?: { min: number[]; max: number[] };
 }
@@ -239,9 +239,18 @@ export class Renderer {
     this.sb.sun.position.copy(sunAt);
     this.gl.clippingPlanes = [];
     if (ortho) grid(ctx, def, this.sb, size, true);
+    // 房间名标签互相避让：与已放的标签重叠时上下错开（最多错开 3 个标签高）
+    const placed: [number, number, number, number][] = [];
     for (const l of labels ?? []) {
       const p = new THREE.Vector3(l.at[0] + 0.5, l.at[1], l.at[2] + 0.5).project(def.cam);
-      if (Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1) tag(ctx, l.text, ((p.x + 1) / 2) * size, ((1 - p.y) / 2) * size, l.size ?? 14);
+      if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1) continue;
+      const px = l.size ?? 14, x = ((p.x + 1) / 2) * size, y0 = ((1 - p.y) / 2) * size;
+      ctx.font = `700 ${px}px sans-serif`;
+      const w = ctx.measureText(l.text).width + 10, h = px + 8;
+      const hit = (y: number) => placed.some(([a, c, bw, bh]) => Math.abs(a - x) * 2 < bw + w && Math.abs(c - y) * 2 < bh + h);
+      const y = [0, 1, -1, 2, -2, 3, -3].map(k => y0 + k * (h + 2)).find(v => !hit(v) && v > h / 2 && v < size - h / 2) ?? y0;
+      placed.push([x, y, w, h]);
+      tag(ctx, shown(l.text, l.alt), x, y, px);
     }
     label(ctx, section ? `${def.title} | SECTION ${section.axis}${section.axis === "y" ? "<=" : section.axis === "x" ? ">=" : "<="}${section.at}` : def.title, 8, 18, 13, "left");
     ctx.strokeStyle = "#9aa4ae"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
@@ -284,7 +293,7 @@ export class Renderer {
     // 3D 位置标签（色板、标注用）
     for (const l of job.labels ?? []) {
       const v = new THREE.Vector3(l.at[0] + 0.5, l.at[1], l.at[2] + 0.5).project(def.cam);
-      if (v.z < 1) label(ctx, l.text, ((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H, l.size ?? 13, "center");
+      if (v.z < 1) label(ctx, shown(l.text, l.alt), ((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H, l.size ?? 13, "center");
     }
     if (job.title) label(ctx, job.title, 14, H - 16, 16, "left");
     return out;
@@ -293,6 +302,7 @@ export class Renderer {
 
 /** 房间名标签：半透明白底圆角框，平面图上压在家具上也读得清 */
 function tag(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, px: number) {
+  text = shown(text); if (!text) return;
   ctx.font = `700 ${px}px sans-serif`; ctx.textAlign = "center";
   const w = ctx.measureText(text).width + 10, h = px + 8;
   ctx.fillStyle = "rgba(255,255,255,0.82)"; ctx.strokeStyle = "rgba(29,39,51,0.6)"; ctx.lineWidth = 1;
@@ -313,7 +323,22 @@ function skyTexture() {
   return sky;
 }
 
+/** 系统里有没有 CJK 字体：把一个汉字和一个必然无字形的码位画出来比像素，相同就是都成了豆腐块 */
+let cjk: boolean | undefined;
+function cjkFont() {
+  if (cjk !== undefined) return cjk;
+  const draw = (ch: string) => { const c = canvas(24, 24), ctx = c.getContext("2d")!; ctx.font = "20px sans-serif"; ctx.fillText(ch, 2, 20); return ctx.getImageData(0, 0, 24, 24).data.join(","); };
+  return (cjk = draw("\u5385") !== draw("\u{10FFFD}"));
+}
+/** 没有 CJK 字体时：有 alt 用 alt，否则去掉画不出的字（不画豆腐块） */
+function shown(text: string, alt?: string) {
+  if (!/[^\x00-\u024f\u2000-\u22ff]/u.test(text) || cjkFont()) return text;
+  if (alt) return alt;
+  return text.replace(/[^\x00-\u024f\u2000-\u22ff]+/gu, " ").replace(/^[\s\u2014|-]+/, "").replace(/\s{2,}/g, " ").trim();
+}
+
 function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, px: number, align: CanvasTextAlign) {
+  text = shown(text); if (!text) return;
   ctx.font = `600 ${px}px sans-serif`; ctx.textAlign = align;
   ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.strokeText(text, x, y);
   ctx.fillStyle = "#1d2733"; ctx.fillText(text, x, y);

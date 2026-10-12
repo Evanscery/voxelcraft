@@ -13,12 +13,13 @@ description: 用 VoxelCraft DSL 生成体素 / Minecraft 建筑并通过多视�
 
 1. **设计说明**（写在回复里，不调用工具）：
    - 风格：选一个 `b.style(...)` 预设（见下），或在预设上覆盖个别材料。
-   - 尺度：默认 1 格 = 0.5 m。把关键尺寸换算成格数。
+   - 尺度：建筑默认 1 格 = 0.5 m；载具与机械按 1 格 = 1 m（机械分析用的就是它）。把关键尺寸换算成格数。
    - 组成：主体、结构、屋顶、地形、附属物，各部分的包围盒与相互比例。
    - 材质调色板：3–6 种主材质，写出方块 id。
    - 该建筑最有辨识度的 3 个特征，它们是评判成败的标准。
    - **需求清单**：把需求里每一条明确要求（颜色、尺寸、构件、环境等）逐条编号。
-2. 先读 `dsl-reference.md`（第一次使用时必须读完），然后 `voxel_start({name, prompt, site?})`。**需求里给了场地必须传 `site`**。
+2. 先读 `dsl-reference.md`（第一次使用时必须读完）；做飞艇、船、机器时再读 `mech.md`。然后 `voxel_start({name, prompt, site?})`。**需求里给了场地必须传 `site`**。
+   - 文档就是全部接口：不要去读源码，也不要自己用 Bash 跑脚本试错——每多一次工具调用都要把整段上下文重读一遍，成本随脚本和对话长度成倍涨。用 `voxel_build` 返回的诊断来修。
 3. **第 1 次 `voxel_build`：完整初稿。** 用 Write 把完整脚本写到 `script_path`，一次写全所有构件与细节（立面开间、窗、栏杆、础石、植被、水景……），不要留到以后补：只剩一次修改机会。
    - 返回：诊断 JSON + 四视图 + **独立评论员的意见**（服务端自动请，约 1–2 分钟）。
 4. **第 2 次 `voxel_build`：修正。**
@@ -40,7 +41,12 @@ description: 用 VoxelCraft DSL 生成体素 / Minecraft 建筑并通过多视�
    - 大面积石材用 `weather` 加少量同色系变体。
 5. **人尺度细节**：门窗、栏杆、灯、台阶（`stairs({railing:true})`）、烟囱、老虎窗、柱头……按风格取舍。
 6. **地形与环境**：顺着原地形落脚，挖填适度；植被成簇（`forest`），不挡主体；近景 `groundCover`；水景不外溢。
-7. **功能与室内**（有居住、使用功能的建筑）：用 `floorplan` 按用途划分房间，每个房间都要能从门走进去，层与层之间用 `stairwell` 连通。`voxel_build` 的 `rooms` 会报告走不进的房间。有房间时 `voxel_finish` 输出分层平面（标房间名）、纵剖面和剖切透视：室内也会被看到——房间名起得清楚，每间的用途要能从陈设看出来，室内要有光源（`floorplan` 给了 `height` 会自动挂灯，大房间再沿墙补灯）。
+7. **功能与室内**（有居住、使用功能的建筑）：
+   - 用 `floorplan` 按用途划分房间，每个房间都要能从门走进去，层与层之间用 `stairwell` 连通。
+   - `floorplan` 摆完家具会自动做软装（地毯、画与挂饰、墙角盆栽、桌上蜡烛、天花梁、补灯），风格跟随预设。
+   - 外墙砌好后用 `adorn` 加窗下花箱、百叶、门灯、爬藤，房子才像有人住。
+   - `voxel_build` 逐间检查：走不进、看不出用途（缺床、缺灶…）、太暗、太空、太挤、分区不合理（厨房离餐厅远、卧室贴着轮机舱）。
+   - 有房间时 `voxel_finish` 输出分层平面（标房间名）、纵剖面和剖切透视，室内也会被看到：房间名要起得清楚。
 
 ## 风格预设
 
@@ -88,13 +94,18 @@ b.fountain({ center:[10,12], r:4, sides:8, tiers:2 });
 ```
 
 ```js
-// 悬浮的载具：船身 + 气囊 + 吊索 + 推进器，舱内按层分区
+// 载具：船身 + 气囊 + 吊索 + 发动机→传动轴→螺旋桨，舱内按层分区（craft 之后自动做机械分析，见 mech.md）
 b.style("steampunk");
-b.aloft(() => {
+// 船形大吊舱很重，真实气体托不动：奇幻设定用 arcane（6 倍浮力）+ 看得见的魔导核心
+b.craft({ kind:"airship", gas:"arcane" }, () => {
   const h = b.hull({ at:[0,0], deck:80, facing:"east", length:41, beam:11, depth:10, levels:2, bow:"pointed" });
-  const e = b.envelope({ center:[0,98,0], length:56, radius:9, facing:"east", alt:"red_wool", gores:8 });
-  for (const s of [-12, 0, 12]) for (const w of [-4, 4]) { const p = h.at(s, w, 81); b.rope({ from:p, to:[p[0], e.bottomAt(s), p[2]] }); }
-  b.propeller({ at:h.at(h.sMin - 1, 0, 76), facing:"west", r:4, shaft:2 });
+  const env = b.envelope({ center:[-5,98,0], length:56, radius:9, facing:"east", alt:"red_wool", gores:8 });   // 钝头在前，浮心略靠前：气囊后移对准吊舱
+  b.engine({ at:h.at(0, 0, 81), kind:"arcane", facing:"east" });                                            // 甲板中央的魔导核心
+  for (const s of [-12, 0, 12]) for (const w of [-4, 4]) { const p = h.at(s, w, 81); b.rope({ from:p, to:[p[0], env.bottomAt(s), p[2]] }); }
+  const eng = b.engine({ at:h.at(h.sMin + 6, 0, h.levels[1].y), facing:"west", kind:"steam" });   // 下层舱尾部
+  const hub = h.at(h.sMin - 2, 0, eng.output[1]);
+  b.propeller({ at:hub, facing:"east", r:4 });
+  b.shaft({ path:[eng.output, h.at(h.sMin - 1, 0, eng.output[1])] });
   h.levels.forEach((L, i) => b.floorplan({ clip:L.cells, y:L.y, height:L.height, rooms:[ /* 每层 2–4 间：{name, use, rect, back} */ ] }));
 });
 ```
@@ -104,7 +115,9 @@ b.aloft(() => {
 - 组合构件：`hall / stilts / tower / facade / floorplan / furnish / stairwell`
 - 结构构件：`pillar / pillarGrid / beam / tieBeams / floor / deck / railing / wall / room / door / stairs / corbels / roof / bridge / foundation / band / weather`
 - 西式/通用：`arch / arcade / portal / window / column / buttress / battlements / timberFrame / chimney / dormer / dome / spiralStair / ship`
-- 载具与机械：`hull / envelope / propeller / gear / pipe / rope`
+- 规模化：`prefab / layout / focal`（组群、村落：定义一次、批量落位）
+- 室内与软装：`floorplan / furnish / decorate / adorn / stairwell`
+- 载具与机械：`craft / hull / envelope / engine / shaft / propeller / gear / pipe / rope / part`（`mech.md`）
 - 水景与液体：`pool / stream / moat / fountain / well / pier / boat`
 - 地形与植被：`terrain / tree / forest / groundCover`；曲线 `profile / cliffProfile`
 - 场地：`scanSite / siteY / slopeAt / siteInfo / grade / excavate / embank / clearVegetation / retainingWall`
@@ -135,9 +148,11 @@ b.aloft(() => {
 
 ## 载具、悬浮物与机械
 
-- 在空中的整体（飞艇、浮空岛、吊着的船）放进 `b.aloft(() => {...})`，悬空检查只要求它自成一体；部件之间必须面相接（吊索用 `rope`，它是面相接的阶梯线）。
+- 飞艇、船、机器放进 `b.craft({kind, ...}, () => {...})`：会算重量、浮力、配平、推力、动力链、尾翼和驾驶位，问题以 `mech_*` 报出（`mech.md`）。不需要机械分析的浮空物（浮空岛）用 `b.aloft(() => {...})`。悬空检查只要求整体自成一体，部件之间必须面相接（吊索用 `rope`，它是面相接的阶梯线）。
+- 动力要看得见、接得上：`engine` → `shaft` → `propeller`，管路 `pipe`、齿轮 `gear` 加强机械感。
 - 船身用 `hull`（不是 `ship`）：它有内部楼层，`levels[i].cells` 直接给 `floorplan({clip})` 分舱；`hull().at(s, w, y)` 按船长/船宽定位，船首尾、两舷对称的构件用它算坐标。
-- 气囊用 `envelope`，吊索从船身甲板边拉到 `bottomAt(s)`；推进器 `propeller`、管路 `pipe`、齿轮 `gear` 是机械感的主要来源，放在侧面、尾部这些看得见的位置，左右成对。
+- 气囊用 `envelope`，吊索从船身甲板边拉到 `bottomAt(s)`；推进器放在侧面、尾部这些看得见的位置，左右成对。
+- 重心对准浮心：吊舱、发动机、燃料挂在气囊正下方，前后居中；吊舱用木材，砖石和金属块很重。
 - 比例：气囊通常比船身长、宽；吊舱/船身挂在气囊下方，两者之间留出能看见吊索的空隙（几格），不要贴死。
 
 ## 构图与比例
@@ -148,6 +163,14 @@ b.aloft(() => {
 - 围着庭院或贴着主体的连廊（拱廊、柱廊）用单坡顶 `roof({type:"shed", rise:<高的一侧>})` 靠在主体墙上，转角处两段单坡相交；不要每一段各起一个双坡顶。
 - `hall` / `stilts` 的屋顶与地板缺省值已按风格调好，一般只传材质类参数。
 - `voxel_finish({yaw})`：成品图对准建筑正面、最有辨识度的一侧。
+
+## 规模（不要盲目做大）
+
+- 成本跟脚本长度走，不跟方块数走。作品变大时，脚本不应该跟着变长。
+- 单体建筑（长边 ≤ 60 格）直接用组合构件写。
+- 组群和村落（60–200 格）：主体手写，重复的次要建筑用 `prefab` 定义一次，再用 `layout` 沿路、成环或散布批量摆放；每栋用 `v.pick` / `v.int` 做出差异。
+- 长边超过约 90 格时，成品图上的细节会看不清：用 `focal` 标出主入口、主体这类要被看清的地方，成品会额外出特写。
+- 比起堆更多方块，宁可把主体做精：大而空泛的作品不比小而精的好。
 
 ## 材质与配色
 
