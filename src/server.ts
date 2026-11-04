@@ -1,6 +1,8 @@
 // VoxelCraft MCP 服务：voxel_start / voxel_build / voxel_render / voxel_finish
 // 每个 run 的状态落盘在 <runsRoot>/<run_id>/run.json；迭代预算、失败次数、墙钟、停滞检测都在服务端强制执行。
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { craftYaws } from "./render/views.js";
+import type { Dir } from "./core/state.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -89,7 +91,9 @@ async function interiorRenders(model: ModelData, rooms: RoomInfo[], focus: { min
   const center = (r: RoomInfo) => r.rect ? [Math.round((r.rect[0][0] + r.rect[1][0]) / 2), r.y, Math.round((r.rect[0][1] + r.rect[1][1]) / 2)] : null;
   const labels = rooms.flatMap(r => { const c = center(r); return c ? [{ at: c, text: r.name, alt: r.use, size: 14 }] : []; });
   const plan = join(dir, `${prefix}-plan.jpg`);
-  writeFileSync(plan, await render(model, { kind: "plans", levels: levels.slice(0, 4).map((y, i) => ({ at: y + 1, title: `L${i + 1}  y=${y}` })), labels, focus, clip: clipFor(focus, site ? 4 : undefined), panel: levels.length > 1 ? 800 : 1000, title: `${name} — floor plans (${levels.length} level${levels.length > 1 ? "s" : ""})` }));
+  // 平面图只取房间所在范围（外扩 4 格）：飞艇的气囊、外伸支架不占画面，细长的船身按横幅排
+  const rr = rooms.filter(r => r.rect), planClip = rr.length ? { min: [Math.min(...rr.map(r => r.rect![0][0])) - 4, -4096, Math.min(...rr.map(r => r.rect![0][1])) - 4], max: [Math.max(...rr.map(r => r.rect![1][0])) + 4, 4096, Math.max(...rr.map(r => r.rect![1][1])) + 4] } : clipFor(focus, site ? 4 : undefined);
+  writeFileSync(plan, await render(model, { kind: "plans", levels: levels.slice(0, 6).map((y, i) => ({ at: y + 1, title: `L${i + 1}  y=${y}` })), labels, focus, clip: planClip, panel: levels.length > 1 ? 800 : 1000, title: `${name} — floor plans (${levels.length} level${levels.length > 1 ? "s" : ""})` }));
   files.push(plan);
   if (!focus) return files;
   // 纵剖：沿长轴、切在短轴中线，只保留镜头一侧的另一半
@@ -132,7 +136,7 @@ server.registerTool("voxel_start", {
     run_id: id, script_path: join(runDir(id), "build.js"),
     budget: { iterations: s.maxIterations, script_failures: LIMITS.maxFailures, extra_renders_per_iteration: LIMITS.rendersPerIter, wall_minutes: LIMITS.wallMinutes },
     flow: s.maxIterations >= 2
-      ? `固定流程：第 1 次 voxel_build 是完整的初稿（一次写全所有构件，不要留到以后补）${CRITIQUE_ON ? "，服务端会自动请独立评论员看图并把意见附在结果里" : ""}；第 2 次 voxel_build 按意见与 issues 修正；然后 voxel_finish。没有第 3 次。`
+      ? `固定流程：第 1 次 voxel_build 是完整的初稿（一次写全所有构件，不要留到以后补）${CRITIQUE_ON ? "，服务端会自动请独立评论员看图并把意见附在结果里" : ""}；第 2 次 voxel_build 按意见与 issues 修正（只用 Edit 改需要动的段落，不要用 Write 整份重写）；然后 voxel_finish。没有第 3 次。`
       : "只有 1 次构建：一次写全，构建后直接 voxel_finish。",
     next: sitePath
       ? "已加载场地（见下方摘要与高程图）：先选址（看坡向、平缓区、树木、水体），再用 Write 写脚本到 script_path 并 voxel_build。场地方块已预载为地形，脚本里用 siteY(x,z)/slopeAt(x,z) 查询原地形，用 b.grade/excavate/embank/clearVegetation/retainingWall 做场地处理。"
@@ -207,6 +211,7 @@ server.registerTool("voxel_build", {
     ...(a.site ? { site_integration: a.site } : {}),
     ...(r.report.focals ? { focals: r.report.focals.map((f: any) => f.name), focal_hint: "作品较大：成品与评论员会额外出这些区域的特写；用 b.focal(name, box) 指定最想被看清的地方" } : {}),
     ...(r.report.prefabs ? { prefabs: r.report.prefabs } : {}),
+    ...(r.report.districts ? { districts: r.report.districts.map((d: any) => `${d.name} ${d.blocks}块 ${d.kinds}种 细节${Math.round(d.detail * 100)}%${d.plain ? " ←朴素" : ""}`) } : {}),
     ...(a.mech ? { mech: { ...a.mech, propulsion: a.mech.propulsion && { ...a.mech.propulsion, list: undefined } } } : {}),
     diff: { ...diff, ratio: Math.round(ratio * 1000) / 1000 },
     logs: r.report.logs.length ? r.report.logs : undefined,
@@ -214,7 +219,7 @@ server.registerTool("voxel_build", {
     ...(stagnant ? { stagnant: true } : {}),
     next: stagnant ? "几乎没有变化且问题未减少：立即调用 voxel_finish。"
       : remaining === 0 ? "构建预算已用完：立即调用 voxel_finish，不要再构建。"
-      : `还剩 ${remaining} 次构建（最后一次）。对照${CRITIQUE_ON ? "评论员意见、" : ""}图片与 issues，列出最多 5 条修改（先轮廓比例、再结构、最后细节），用 Edit 一次改完再 voxel_build，之后 voxel_finish。`,
+      : `还剩 ${remaining} 次构建（最后一次）。对照${CRITIQUE_ON ? "评论员意见、" : ""}图片与 issues，列出最多 5 条修改（先轮廓比例、再结构、最后细节），只用 Edit 改需要动的段落（不要用 Write 整份重写：最贵，还容易丢掉做好的部分），再 voxel_build，之后 voxel_finish。`,
   };
   const content: any[] = [text(summary)];
   // 四视图总是落盘（评论员与评委要用）；render:false 时只是不返回给 AI
@@ -228,6 +233,7 @@ server.registerTool("voxel_build", {
   catch (e: any) { content.push(text(`渲染失败: ${e.message}`)); }
   // 两轮流程：还有构建预算时自动请评论员（每轮一次），意见直接附在结果里
   if (CRITIQUE_ON && remaining > 0 && sheetOk && !stagnant) content.push(text(`【独立评论员意见】\n${await critique(s)}`));
+  if (remaining > 0) content.push(text(`下一步：从上面挑最多 5 条修改${r.report.weakest ? `（至少两条落在最朴素的分区「${r.report.weakest}」）` : ""}，只用 Edit 改 ${script_path ?? "脚本"} 里对应的段落（不要用 Write 整份重写），然后 voxel_build。`));
   return { content };
 });
 
@@ -269,7 +275,7 @@ async function critique(s: RunState): Promise<string> {
   try {
     writeFileSync(imgs[0], await render(model, { kind: "beauty", width: 1400, height: 900, focus: focusBox, clip }));
     writeFileSync(imgs[1], await render(model, { kind: "beauty", width: 1400, height: 900, yaw: -135, focus: focusBox, clip }));
-    for (const [i, f] of ((build?.focals ?? []) as { name: string; min: number[]; max: number[] }[]).slice(0, 2).entries()) {
+    for (const [i, f] of ((build?.focals ?? []) as { name: string; min: number[]; max: number[] }[]).slice(0, build?.districts ? 4 : 2).entries()) {
       const p = join(iterDir, `critic-detail-${i + 1}.jpg`);
       writeFileSync(p, await render(model, { kind: "beauty", width: 1200, height: 800, focus: f, clip: clipFor(f, 6), title: `特写：${f.name}` }));
       details.push(p);
@@ -285,6 +291,7 @@ async function critique(s: RunState): Promise<string> {
     `请用 Read 工具查看这些图片：${imgs.filter(existsSync).join("、")}（前两张为东南、西北方向的成品透视，第三张为正/侧/顶正交 + 透视四视图，刻度为方块坐标，+x 东、+z 南）。`,
     details.length ? `特写图：${details.join("、")}（作品较大，整体图上细节太小；这几张是局部近景，细节与材质以它们为准）。` : "",
     inner.length ? `室内图：${inner.join("、")}（分层平面剖切，标了房间名；沿长轴的纵剖面；剖切透视）。室内也要评：分区是否合理、动线是否通、陈设能否看出房间用途、光线。` : "",
+    build?.districts ? `\n【分区细节统计】${build.districts.map((d: any) => `${d.name}：${d.blocks} 块、${d.kinds} 种方块、细节形状占 ${Math.round(d.detail * 100)}%`).join("；")}。大作品容易每个区都只有体块：逐区看一眼，点名最单薄的那个区，并给它 2 条具体加细节的做法。` : "",
     analysis?.mech ? `\n【机械自动分析】${JSON.stringify({ mass: analysis.mech.mass, lift: analysis.mech.lift, hydro: analysis.mech.hydro, balance: analysis.mech.balance, vmaxKmh: analysis.mech.propulsion?.vmaxKmh, control: analysis.mech.control })}（1 格 = 1 m。数值问题已直接告诉建造者；你只评它看起来是否可信：气囊与吊舱的比例、推进器与尾翼的位置、动力从哪来、重物挂在哪）` : "",
     metrics ? `\n【地形融合自动指标】${JSON.stringify({ ...metrics, ops: undefined })}（cut/fill 为挖填方块数，trees.partial 为被切成半截的树）` : "",
     "", "只根据图像评价（不要看任何代码或其他文件）。输出：",
@@ -341,7 +348,7 @@ server.registerTool("voxel_finish", {
     run_id: z.string(),
     summary: z.string().describe("一两句话说明最终结果与已知不足"),
     self_score: z.number().min(0).max(10).describe("对照需求的自评分 0-10"),
-    yaw: z.number().optional().describe("final.jpg 的方位角（度），应对准建筑正面/最具辨识度的一侧；45=东南，-45=西南，135=东北，-135=西北。场地任务缺省取下坡一侧的斜 45°"),
+    yaw: z.number().optional().describe("final.jpg 的方位角（度），应对准建筑正面/最具辨识度的一侧；45=东南，-45=西南，135=东北，-135=西北。场地任务缺省取下坡一侧的斜 45°；载具（craft）总从船首一端拍，给的 yaw 落在船尾一侧会翻到船首一侧，第二张取对角的船尾视角"),
   },
 }, async ({ run_id, summary, self_score, yaw: frontYaw }) => {
   let s: RunState;
@@ -361,8 +368,11 @@ server.registerTool("voxel_finish", {
     const notes: string[] = existsSync(lastBuild) ? JSON.parse(readFileSync(lastBuild, "utf8")).notes ?? [] : [];
     const fv = notes.find(n => n.startsWith("front:"))?.slice(6).split(",").map(Number);
     const front = fv ? (fv[0] > 0 ? "east" : fv[0] < 0 ? "west" : fv[1] > 0 ? "south" : "north") : downhill;
-    const yaw0 = frontYaw ?? (front ? ({ north: 135, south: 45, east: 45, west: -45 } as Record<string, number>)[front] : undefined);
-    const yaw1 = yaw0 === undefined ? -135 : front === "north" || front === "south" ? -yaw0 : 180 - yaw0;
+    let yaw0 = frontYaw ?? (front ? ({ north: 135, south: 45, east: 45, west: -45 } as Record<string, number>)[front] : undefined);
+    let yaw1 = yaw0 === undefined ? -135 : front === "north" || front === "south" ? -yaw0 : 180 - yaw0;
+    // 载具：成品图总从船首一端拍（从船尾看过去气囊、上层建筑会挡住船身）；第二张从对角的船尾一端，补上另一舷和尾部
+    const craftFacing: string | undefined = existsSync(lastBuild) ? JSON.parse(readFileSync(lastBuild, "utf8")).analysis?.mech?.facing : undefined;
+    if (craftFacing && ["north", "south", "east", "west"].includes(craftFacing)) [yaw0, yaw1] = craftYaws(craftFacing as Dir, frontYaw);
     const img = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: yaw0, focus, clip, title: `${s.name} — ${model.count} blocks` });
     writeFileSync(join(dir, "final.jpg"), img);
     const img2 = await render(model, { kind: "beauty", width: 1600, height: 1000, yaw: yaw1, focus, clip, title: `${s.name} (second view)` });

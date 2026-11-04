@@ -134,6 +134,17 @@ describe("西式构件", () => {
       expect(a.floating.blocks, roof).toBe(0);
     }
   });
+  it("塔内自动螺旋楼梯：顶层房间从塔门走得到；太细的塔不加", () => {
+    const b = mk("medieval"); flat(b);
+    const r = b.tower({ center: [0, 0], r: 6, sides: 8, y: 1, height: 16, roof: "dome", door: { edge: 4 } });
+    expect(r.stairs).toBe(true);
+    b.floorplan({ rect: [[-4, -4], [4, 4]], y: 11, height: 4, rooms: [{ name: "top", use: "study", rect: [[-4, -4], [4, 4]] }] });
+    const top = analyze(b).interior!.rooms[0];
+    expect(top.reachable).toBe(true);
+    expect(analyze(b).floating.blocks).toBe(0);
+    const t = mk(); flat(t);
+    expect(t.tower({ center: [0, 0], r: 3, sides: 8, y: 1, height: 16 }).stairs).toBe(false);
+  });
   it("洋葱顶中段比底部宽；穹顶左右对称", () => {
     const b = mk();
     b.dome({ center: [0, 0, 0], r: 5, kind: "onion", block: "gold_block" });
@@ -146,11 +157,14 @@ describe("西式构件", () => {
   it("螺旋楼梯：每级升 1、相邻两级相接、朝向沿行进方向、上方净空", () => {
     const b = mk();
     b.fill([-3, 4, -3], [3, 4, 3], "oak_planks"); // 上层楼板
+    b.fill([-3, -1, -3], [3, -1, 3], "stone");
     b.spiralStair({ center: [0, 0], y: 0, to: 5, r: 1 });
     const steps: [number, number, number][] = [];
     for (const [k, id] of b.world.blocks) { const s = b.world.stateOf(id); if (s.name === "oak_stairs") { const y = Math.floor(k / 4096) % 4096 - 2048; void y; } }
-    for (let y = 0; y < 5; y++) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) if (b.world.get(x, y, z)?.name === "oak_stairs") steps.push([x, y, z]);
+    for (let y = 0; y < 5; y++) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) { const s = b.world.get(x, y, z); if (s?.name === "oak_stairs" && s.props.half === "bottom") steps.push([x, y, z]); }
     expect(steps.length).toBe(5);
+    // 四角的台阶下面垫倒置台阶，整部楼梯不悬空
+    expect(analyze(b).floating.blocks).toBe(0);
     steps.sort((p, q) => p[1] - q[1]);
     for (let i = 1; i < steps.length; i++) {
       expect(steps[i][1] - steps[i - 1][1]).toBe(1);

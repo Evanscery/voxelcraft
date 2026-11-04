@@ -20,8 +20,8 @@ import { portal, type PortalOptions } from "./western.js";
 import { arch, arcade, battlements, buttress, chimney, column, dome, dormer, ship, spiralStair, stoneBridge, timberFrame, tower, window, type ArcadeOptions, type ArchOptions, type BattlementOptions, type ButtressOptions, type ChimneyOptions, type ColumnOptions, type DomeOptions, type DormerOptions, type ShipOptions, type SpiralOptions, type StoneBridgeOptions, type TimberFrameOptions, type TowerOptions, type WindowOptions } from "./western.js";
 import { STYLES } from "./style.js";
 import { envelope, gear, hull, pipe, propeller, rope, type EnvelopeOptions, type GearOptions, type HullOptions, type PipeOptions, type PropellerOptions, type RopeOptions } from "./vehicle.js";
-import { focal, layout, prefab, type LayoutOptions, type PrefabVariant } from "./layout.js";
-import { craft, engine, shaft, type EngineOptions, type ShaftOptions } from "./mech.js";
+import { focal, layout, prefab, variants, type LayoutOptions, type Prefab, type PrefabVariant } from "./layout.js";
+import { craft, engine, shaft, weigh, type EngineOptions, type ShaftOptions } from "./mech.js";
 import type { CraftConfig } from "../mech/parts.js";
 import { boat, fountain, moat, pier, pool, stream, well, type BoatOptions, type FountainOptions, type MoatOptions, type PierOptions, type PoolOptions, type StreamOptions, type WellOptions } from "./water.js";
 
@@ -141,6 +141,7 @@ export class Dsl extends Builder {
   /** 落位点：grid / ring / path（沿路两侧，面朝路）/ scatter；y 默认取地面 + 1 */
   layout(o: LayoutOptions) { return layout(this, o); }
   /** 标出要给特写的区域（成品与评论员额外出近景） */
+  variants(list: Prefab[], o?: { weights?: number[]; seed?: number }) { return variants(this, list, o); }
   focal(name: string, box: [V3, V3] | { at: V3; r?: number }) { return focal(this, name, box); }
 
   /** 动力源（蒸汽 / 内燃 / 魔导 / 发条），登记为机械部件；返回 output 接传动轴 */
@@ -149,6 +150,8 @@ export class Dsl extends Builder {
   shaft(o: ShaftOptions) { return shaft(this, o); }
   /** 声明整机（airship / ship / machine）：构建后自动做机械分析（质量、浮力、配平、推力、动力链、操纵面） */
   craft<T>(cfg: CraftConfig, fn?: () => T) { return craft(this, cfg, fn); }
+  /** 称重：到这一行为止（craft 回调里即这台机器）已放方块的质量 t、重心 com（局部坐标）、各气体所需囊内体积 need（m³） */
+  weigh() { return weigh(this); }
 
   // ================================================================ 水景与液体
   /** 水池（fp 任意平面；natural 自然池塘）：池壁、池底、压顶，悬空处补到实地。fluid:"lava" 做岩浆池 */

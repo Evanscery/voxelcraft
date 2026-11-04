@@ -152,7 +152,7 @@ export function envelope(b: B, o: EnvelopeOptions) {
   };
   const inVol = (s: number, w: number, dy: number) => { const r = rad(s); return r >= 0 && Math.hypot(w, dy / sq) <= r + 0.45; };
   const block = o.block ?? "white_wool", gores = Math.max(2, o.gores ?? 8);
-  const ribs = o.ribs === false ? null : { every: Math.max(3, o.ribs?.every ?? 6), block: o.ribs?.block ?? b.st.beam };
+  const ribs = o.ribs === false ? null : { every: Math.max(3, o.ribs?.every ?? Math.max(6, Math.round(o.length / 12))), block: o.ribs?.block ?? b.st.beam };
   const sMin = -Math.ceil(half), sMax = Math.ceil(half), Rw = Math.ceil(R) + 1, Ry = Math.ceil(R * sq) + 1;
   let top = -Infinity;
   const gas: V3[] = [], skin: V3[] = [];
@@ -183,7 +183,13 @@ export function envelope(b: B, o: EnvelopeOptions) {
           const p = P(s, dw * k, cy + ddy * k);
           if (k > r0) (ddy ? vert : horiz).push(p);
           skin.push(p);
-          b.set(p, k === r0 + out || i === 0 ? edge : fb, isAxis(edge) && (k === r0 + out || i === 0) ? { axis: k === r0 + out ? along : ddy ? "y" : dw ? (along === "x" ? "z" : "x") : "y" } : undefined);
+          const rim = k === r0 + out || i === 0, ax = isAxis(edge) && rim ? { axis: k === r0 + out ? along : ddy ? "y" : dw ? (along === "x" ? "z" : "x") : "y" } : undefined;
+          b.set(p, rim ? edge : fb, ax);
+          // 大尾翼的外缘和前缘加厚成 3 格宽的 T 形镶边：远看不再是一张纸片
+          if (rim && size >= 5 && k > r0) for (const t of [-1, 1]) {
+            const q = ddy ? P(s, t, cy + ddy * k) : P(s, dw * k, cy + t);
+            if (b.isEmpty(q)) { b.set(q, edge, ax); skin.push(q); }
+          }
         }
         if (ddy > 0) top = Math.max(top, cy + r0 + out);
       }

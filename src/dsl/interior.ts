@@ -1,6 +1,6 @@
 // 室内：按用途划分房间（隔墙、门洞）、楼梯间，按用途布置家具，并把房间登记到 meta.rooms 供可达性检查与平面图。
 import type { Dir } from "../core/state.js";
-import { CW, DIR_VEC, OPPOSITE } from "../core/state.js";
+import { CW, DIR_VEC, OPPOSITE, parseState } from "../core/state.js";
 import type { Rect, V2, V3 } from "./builder.js";
 import type { Dsl } from "./index.js";
 import { decorate, type Theme } from "./decor.js";
@@ -122,7 +122,13 @@ export function floorplan(b: Dsl, o: FloorplanOptions) {
     if (r.use && !use) b.issue("unknown_use", `房间 ${r.name} 的用途 "${r.use}" 不认识，可选: ${ROOM_USES.join(" / ")}`);
     const decor = r.decor ?? o.decor ?? 0.5;
     if (o.furnish !== false && use) furnish(b, { rect: inner, y: o.y, use, back: r.back ?? "north", wood, height: H, mask: o.clip, decor, theme: o.theme });
-    const w0 = b.toWorld(inner[0][0], o.y, inner[0][1]), w1 = b.toWorld(inner[1][0], o.y, inner[1][1]);
+    // 不规则平面：登记的范围收缩到房间里真正可用的格（clip ∩ rect），平面图标签才落在船壳里
+    let reg = inner;
+    if (clip) {
+      const own = o.clip!.filter(([x, z]) => x >= inner[0][0] && x <= inner[1][0] && z >= inner[0][1] && z <= inner[1][1]);
+      if (own.length) reg = [[Math.min(...own.map(p => p[0])), Math.min(...own.map(p => p[1]))], [Math.max(...own.map(p => p[0])), Math.max(...own.map(p => p[1]))]];
+    }
+    const w0 = b.toWorld(reg[0][0], o.y, reg[0][1]), w1 = b.toWorld(reg[1][0], o.y, reg[1][1]);
     (b.meta as any).rooms.push({ name: r.name, use: use ?? r.use ?? "room", rect: [[Math.min(w0[0], w1[0]), Math.min(w0[2], w1[2])], [Math.max(w0[0], w1[0]), Math.max(w0[2], w1[2])]], y: w0[1], height: H } satisfies RoomMeta);
   }
   return { rooms: rooms.length, doorways };
@@ -137,8 +143,19 @@ export function keepClear(b: Dsl, x: number, y: number, z: number) {
       if (b.get([x + dx, y + 2, z + dz]) !== null) return true;
     }
     if (s && /_door\b|_door\[/.test(s)) return true;
+    // 楼梯的上下口：最低一级前面那格（台阶朝离开这格的方向升）、最高一级之后的落脚格（下面一层是朝这格升的台阶）
+    if (s && stairToward(s, dx, dz)) return true;
+    const lo = b.get([x + dx, y - 1, z + dz]);
+    if (lo && stairToward(lo, -dx, -dz) && b.get([x + dx, y, z + dz]) === null) return true;
   }
   return false;
+}
+/** 正放（下半）的台阶，且朝 (dx,dz) 方向上升（facing 即上升方向） */
+function stairToward(state: string, dx: number, dz: number) {
+  const st = parseState(state);
+  if (!/_stairs$/.test(st.name) || st.props.half === "top") return false;
+  const v = DIR_VEC[st.props.facing as Dir];
+  return !!v && v[0] === dx && v[1] === dz;
 }
 
 export interface FurnishOptions {
@@ -409,6 +426,30 @@ export function furnish(b: Dsl, o: FurnishOptions) {
       break;
     }
     case "corridor": break;
+  }
+  // 大房间（两向净宽都 ≥ 14）：上面的布置只沿墙和中央，厅中间会空出一大片。
+  // 按 6 格网格在离墙 ≥ 4 的空地上补同一用途的家具组（每组 ≤ 2×2，组间留 4 格通道），中央已有主件的位置跳过
+  const CLUSTER: Partial<Record<RoomUse, (x: number, z: number, i: number) => void>> = {
+    arcane: (x, z, i) => { if (i % 2) { if (put(x, z, "amethyst_block")) { put(x, z, "sea_lantern", undefined, 1); put(x, z, "end_rod", { facing: "up" }, 2); } } else { table(x, z, false); put(x + 1, z, "brewing_stand"); put(x, z + 1, "bookshelf"); } },
+    engine: (x, z) => { for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (put(x + dx, z + dz, "iron_block")) put(x + dx, z + dz, dx === dz ? "waxed_copper_block" : "waxed_cut_copper", undefined, 1); },
+    storage: (x, z, i) => { for (const [dx, dz] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (put(x + dx, z + dz, (i + dx + dz) % 3 ? "barrel" : "chest", (i + dx + dz) % 3 ? { facing: "up" } : { facing: front }) && (dx + dz + i) % 2) put(x + dx, z + dz, "barrel", { facing: "up" }, 1); },
+    workshop: (x, z, i) => { table(x, z, false); put(x + 1, z, ["crafting_table", "smithing_table", "loom", "fletching_table"][i % 4]); put(x, z + 1, "chest", { facing: front }); },
+    library: (x, z) => { for (const d of [0, 1]) { const [px, pz] = bz ? [x + d, z] : [x, z + d]; if (put(px, pz, "bookshelf")) put(px, pz, "bookshelf", undefined, 1); } },
+    kitchen: (x, z, i) => { table(x, z, false); put(x + 1, z, i % 2 ? "barrel" : "crafting_table", i % 2 ? { facing: "up" } : undefined); },
+    dining: (x, z) => table(x, z),
+    shop: (x, z, i) => { put(x, z, "barrel", { facing: "up" }); put(x + 1, z, i % 2 ? "chest" : "barrel", i % 2 ? { facing: front } : { facing: "up" }); },
+    study: (x, z) => table(x, z),
+    living: (x, z) => { if (west) table(x, z); },
+    smithy: (x, z, i) => put(x, z, i % 2 ? "anvil" : "grindstone", i % 2 ? { facing: CW[front] } : { facing: CW[front], face: "floor" }),
+  };
+  const cluster = CLUSTER[use];
+  if (cluster && W >= 14 && D >= 14) {
+    let i = 0;
+    for (let x = x1 + 4; x <= x2 - 5; x += 6) for (let z = z1 + 4; z <= z2 - 5; z += 6) {
+      if (Math.abs(x - cx) <= 2 && Math.abs(z - cz) <= 2) continue;
+      if (mask && [[0, 0], [1, 0], [0, 1], [1, 1], [-2, 0], [3, 0], [0, -2], [0, 3]].some(([dx, dz]) => !mask.has(`${x + dx},${z + dz}`) || walled.has(`${x + dx},${z + dz}`))) continue;
+      cluster(x, z, i++);
+    }
   }
   // 天花板吊灯：房间中央，上方是天花板时挂一盏
   const H = o.height, light = o.light === undefined || o.light === true ? "lantern" : o.light;

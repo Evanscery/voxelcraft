@@ -1,6 +1,7 @@
 // 大作品的特写区域：长边超过 LARGE 格时，成品图每格只剩两三个像素，细节看不见。
 // 脚本用 b.focal() 标了就用它的；没标就自动挑两处：方块最密的一块、最高处的一块。
 import { unkey } from "../core/world.js";
+import { blockInfo } from "../core/blocks.js";
 import type { Builder } from "../dsl/builder.js";
 
 export const LARGE = 90;
@@ -29,4 +30,41 @@ export function focalsFor(b: Builder, building: { min: number[]; max: number[] }
   const tall = cands.filter(c => Math.abs(c.gx - dense.gx) > 1 || Math.abs(c.gz - dense.gz) > 1).sort((a, c) => c.top - a.top)[0];
   if (tall) out.push(box(tall, "最高处"));
   return out;
+}
+
+// 分区细节：每个特写区（通常一区一个 focal）有多少方块、多少种方块、细节形状（楼梯/台阶/栏杆/窗格/灯…）占多少。
+// 大作品容易“注意力摊薄”：每个区都只有体块，最弱的那个区要点名给建造者。
+const DETAIL = new Set(["stairs", "slab", "fence", "fence_gate", "wall", "pane", "trapdoor", "door", "carpet", "cross", "lantern", "chain", "torch"]);
+export interface District { name: string; blocks: number; kinds: number; detail: number; plain?: boolean }
+
+export function districtStats(b: Builder, focals: Focal[]): District[] {
+  const out: District[] = focals.map(f => ({ name: f.name, blocks: 0, kinds: 0, detail: 0 }));
+  const names = focals.map(() => new Set<string>()), det = focals.map(() => 0);
+  for (const [k, id] of b.world.blocks) {
+    if (b.meta.terrain.has(k)) continue;
+    const st = b.world.stateOf(id);
+    const [x, y, z] = unkey(k);
+    for (const [i, f] of focals.entries()) {
+      if (x < f.min[0] || x > f.max[0] || y < f.min[1] || y > f.max[1] || z < f.min[2] || z > f.max[2]) continue;
+      out[i].blocks++; names[i].add(st.name);
+      if (DETAIL.has(blockInfo(st.name).shape)) det[i]++;
+    }
+  }
+  for (const [i, d] of out.entries()) { d.kinds = names[i].size; d.detail = d.blocks ? Math.round(det[i] / d.blocks * 100) / 100 : 0; }
+  // 和其余各区的中位数比：细节占比或方块种类不到 60% 就算朴素
+  if (out.length >= 2) for (const d of out) {
+    const rest = out.filter(o => o !== d && o.blocks);
+    if (!rest.length || !d.blocks) continue;
+    const med = (v: number[]) => { const s = [...v].sort((p, q) => p - q), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+    if (d.detail < 0.6 * med(rest.map(o => o.detail)) || d.kinds < 0.6 * med(rest.map(o => o.kinds))) d.plain = true;
+  }
+  return out;
+}
+
+/** 最朴素的区：细节占比和种类相对中位数之和最低的那个（只有一个区时为空） */
+export function weakestDistrict(ds: District[]): District | undefined {
+  const live = ds.filter(d => d.blocks);
+  if (live.length < 2) return undefined;
+  const md = Math.max(...live.map(d => d.detail)) || 1, mk = Math.max(...live.map(d => d.kinds)) || 1;
+  return live.reduce((w, d) => d.detail / md + d.kinds / mk < w.detail / md + w.kinds / mk ? d : w);
 }

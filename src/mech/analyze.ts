@@ -11,7 +11,7 @@ export interface MechRoom { name: string; use: string; rect: [[number, number], 
 export interface MechInput {
   world: VoxelWorld; craft: CraftConfig; parts: MechPart[];
   /** 整机的格（世界键）；null = 世界里所有非地形方块 */
-  cells: Set<number> | null; terrain: Set<number>;
+  cells: ReadonlySet<number> | null; terrain: ReadonlySet<number>;
   rooms?: MechRoom[];
 }
 type V3 = [number, number, number];
@@ -179,7 +179,7 @@ const liftModule: MechModule = {
     if (kg < M) {
       const need = Math.ceil((M - c.vertKg) / GAS_LIFT[gas]), heavy = c.report.mass.heaviest.slice(0, 2).join("、");
       const fix = realism === "fantasy" && gas !== "arcane" ? `；奇幻设定可改 gas:'arcane'（6 倍浮力）并配一个看得见的魔导核心` : "";
-      c.issues.push({ type: "mech_lift", message: `浮力不足：整机 ${t1(M)} t，气囊 ${V} m³ ${gas} 只托得起 ${t1(kg)} t（差 ${t1(M - kg)} t，需约 ${need} m³）。加大气囊（体积 ∝ 长 × 半径²）或减重（最重：${heavy}；吊舱用木板、蒙皮少用砖石金属）${fix}` });
+      c.issues.push({ type: "mech_lift", message: `浮力不足：整机 ${t1(M)} t，气囊 ${V} m³ ${gas} 只托得起 ${t1(kg)} t（差 ${t1(M - kg)} t，需约 ${need} m³）。加大气囊（体积 ∝ 长 × 半径²；放气囊前用 b.weigh().need 读出要多大）或减重（最重：${heavy}；吊舱用木板、蒙皮少用砖石金属）${fix}` });
     }
   },
 };
@@ -234,7 +234,7 @@ const balanceModule: MechModule = {
       c.report.balance = { cob: B.map(r1), com: G.map(r1), pendulumM: r1(h), pitchDeg: r1(pitch), rollDeg: r1(roll) };
       if (h < 0.5) c.issues.push({ type: "mech_top_heavy", message: `重心 ${pt(G)} 不在浮心 ${pt(B)} 下方（差 ${r1(h)} m）：飞艇会翻。把吊舱、发动机等重物挂在气囊下方，气囊上方别放重东西` });
       const shift = Math.round((c.mass.total * Math.abs(ds)) / Math.max(2, c.length / 3));
-      if (Math.abs(pitch) > 3) c.issues.push({ type: "mech_trim", message: `重心比浮心偏${ds > 0 ? "艇首" : "艇尾"} ${r1(Math.abs(ds))} m，静止时${ds > 0 ? "低头" : "抬头"}约 ${Math.round(Math.abs(pitch))}°：把约 ${shift} kg 往${ds > 0 ? "艇尾" : "艇首"}挪（发动机、货舱、燃料），或在${ds > 0 ? "艇尾" : "艇首"}约 1/3 艇长处加同等压舱` });
+      if (Math.abs(pitch) > 3) c.issues.push({ type: "mech_trim", message: `重心比浮心偏${ds > 0 ? "艇首" : "艇尾"} ${r1(Math.abs(ds))} m，静止时${ds > 0 ? "低头" : "抬头"}约 ${Math.round(Math.abs(pitch))}°：把约 ${shift} kg 往${ds > 0 ? "艇尾" : "艇首"}挪（发动机、货舱、燃料），或在${ds > 0 ? "艇尾" : "艇首"}约 1/3 艇长处加同等压舱；也可以在放气囊之前 const w = b.weigh()，把气囊中心沿船长方向对准 w.com` });
       if (Math.abs(roll) > 2) c.issues.push({ type: "mech_roll", message: `重心偏${dw > 0 ? "右" : "左"}舷 ${r1(Math.abs(dw))} m，侧倾约 ${Math.round(Math.abs(roll))}°：左右对称布置重物` });
     } else {
       const GM = c.report.hydro?.GM ?? 1, heel = GM > 0 ? deg(Math.atan2(dw, GM)) : 90;

@@ -13,7 +13,7 @@ const types = (r: { issues: { type: string }[] }) => r.issues.map(i => i.type);
 function airship(b: Dsl, o: { gas?: any; engine?: any; shaft?: boolean; gondola?: string; ballastBow?: number; R?: number } = {}) {
   return b.craft({ kind: "airship", gas: o.gas ?? "hydrogen", name: "测试艇" }, () => {
     const R = o.R ?? 11;
-    const env = b.envelope({ center: [0, 40, 0], length: 64, radius: R, facing: "north", fins: { size: 7 } });
+    const env = b.envelope({ center: [0, 40, 0], length: 68, radius: R, facing: "north", fins: { size: 7 } });
     const deck = 40 - R - 6;
     const h = b.hull({ at: [0, -4], deck, length: 20, beam: 7, depth: 3, bow: "round", facing: "north", levels: 0, block: o.gondola });
     for (const s of [-7, 7]) for (const w of [-2, 2]) b.rope({ from: h.at(s, w, deck + 1), to: env.at(s, w, -env.radius) });
@@ -26,6 +26,36 @@ function airship(b: Dsl, o: { gas?: any; engine?: any; shaft?: boolean; gondola?
     b.floorplan({ rect: [[-2, -11], [2, -7]], y: deck + 1, height: 3, decor: false, rooms: [{ name: "helm", use: "helm", rect: [[-2, -11], [2, -7]] }] });
   });
 }
+
+describe("b.weigh()：脚本里称重", () => {
+  it("craft 回调里称到的质量、重心与最终机械分析一致；need 按气体浮力换算", () => {
+    const b = mk("medieval");
+    let w: ReturnType<Dsl["weigh"]> | undefined, before: ReturnType<Dsl["weigh"]> | undefined;
+    b.craft({ kind: "airship", gas: "arcane", name: "w" }, () => {
+      const h = b.hull({ at: [0, 0], deck: 20, length: 30, beam: 9, depth: 4, facing: "east", levels: 0 });
+      void h;
+      b.fill([8, 21, -2], [12, 24, 2], "stone_bricks");          // 船首一座石屋：重心前移
+      before = b.weigh();
+      b.envelope({ center: [Math.round(before.com[0]), 36, 0], length: 40, radius: 8, facing: "east" });
+      w = b.weigh();
+    });
+    const r = run(b);
+    expect(w!.t).toBeCloseTo(r.report.mass.t, 0);
+    expect(w!.com[0]).toBeCloseTo(r.report.mass.com[0], 0);
+    expect(before!.com[0]).toBeGreaterThan(1);
+    expect(before!.need.arcane).toBe(Math.ceil((before!.t * 1000) / 6.6));
+    expect(before!.lift).toBeUndefined();
+    expect(w!.lift!.volume).toBe(r.report.lift.volume);
+  });
+  it("with() 平移后 com 仍是局部坐标", () => {
+    const b = mk();
+    b.craft({ kind: "airship", name: "t" }, () => b.with({ offset: [100, 0, 50] }, () => {
+      b.fill([-2, 10, -2], [2, 10, 2], "oak_planks");
+      const w = b.weigh();
+      expect(w.com).toEqual([0, 10, 0]);
+    }));
+  });
+});
 
 describe("机械分析：飞艇", () => {
   it("设计合理的飞艇：浮力够、动力链通、尾翼够、驾驶舱在前，没有机械问题", () => {
@@ -63,7 +93,7 @@ describe("机械分析：飞艇", () => {
     expect(types(r)).not.toContain("mech_no_thrust");
   });
   it("艇首压重：mech_trim 指出低头并建议往艇尾挪", () => {
-    const b = mk(); airship(b, { gas: "helium", ballastBow: 60 });
+    const b = mk(); airship(b, { gas: "helium", ballastBow: 120 });
     const i = run(b).issues.find(x => x.type === "mech_trim")!;
     expect(i.message).toMatch(/艇首.*低头.*往艇尾/);
   });
@@ -145,5 +175,17 @@ describe("机械分析：插件与质量表", () => {
       expect(b.get(e.output)).not.toBeNull();
     }
     expect(mk().meta.craft).toBeNull();
+  });
+});
+
+describe("载具成品视角", () => {
+  it("缺省从船首右舷斜 45° 拍；给在船尾一侧的 yaw 翻到船首；第二张取对角", async () => {
+    const { craftYaws } = await import("../src/render/views.js");
+    expect(craftYaws("east")).toEqual([45, -135]);
+    expect(craftYaws("east", -45)).toEqual([45, -135]);   // 西南 = 船尾左舷 → 东南
+    expect(craftYaws("east", 135)).toEqual([135, -45]);   // 东北已在船首一侧，保留
+    expect(craftYaws("north")).toEqual([135, -45]);
+    expect(craftYaws("north", 45)).toEqual([135, -45]);   // 东南对船首朝北是船尾 → 东北
+    expect(craftYaws("west", 90)[0]).toBe(-90);            // 船首朝西时正东是正船尾 → 翻到正西
   });
 });

@@ -2,7 +2,8 @@
 // 这些构件除了放方块，还把自己登记成部件（b.meta.parts）；b.craft() 声明这是一台飞艇 / 船 / 机器之后，
 // 构建结束时 src/mech 的分析模块会算质量与重心、浮力、配平、推力与航速、动力链是否接通、尾翼够不够。
 import { CW, DIR_VEC, OPPOSITE, type Dir } from "../core/state.js";
-import { SOURCE_KW, type CraftConfig } from "../mech/parts.js";
+import { analyzeCraft } from "../mech/analyze.js";
+import { GAS_LIFT, SOURCE_KW, type CraftConfig, type LiftGas } from "../mech/parts.js";
 import type { Builder, V3 } from "./builder.js";
 import { pipe, type PipeOptions } from "./vehicle.js";
 
@@ -103,4 +104,29 @@ export function craft<T>(b: B, cfg: CraftConfig, fn?: () => T): T | undefined {
   const { cells, result } = cfg.kind === "airship" ? b.aloft(run) : run();
   b.meta.craftCells = cells;
   return result;
+}
+
+export interface Weight {
+  /** 到目前为止的整机质量（t）与重心（局部坐标） */
+  t: number; com: V3; blocks: number;
+  /** 最重的几类材料 */
+  heaviest: string[];
+  /** 托起当前质量各种气体需要的囊内体积（m³） */
+  need: Record<LiftGas, number>;
+  /** 已有气囊时：当前浮力（t）与浮力比 */
+  lift?: { volume: number; liftT: number; ratio: number };
+}
+/**
+ * 称重：按机械分析同样的规则（飞艇轻型构造、蒙皮按织物）算到这一行为止已放方块的质量与重心。
+ * 在 craft 回调里调用就是这台机器已放的部分。先把船身、建筑、发动机放完再 weigh()，用 com 定气囊中心、用 need 定气囊大小，就不用自己估。
+ */
+export function weigh(b: B): Weight {
+  const craft: CraftConfig = b.meta.craft ?? { kind: "airship" };
+  const cells = b.capturing() ?? b.meta.craftCells;
+  const r = analyzeCraft({ world: b.world, craft, parts: b.meta.parts, cells, terrain: b.meta.terrain, rooms: b.meta.rooms }, ["mass", "lift"]);
+  const m = r.report.mass ?? { t: 0, com: [0, 0, 0], blocks: 0, heaviest: [] };
+  const com = b.toLocal(m.com[0], m.com[1], m.com[2]).map(v => Math.round(v * 10) / 10) as V3;
+  const need = Object.fromEntries(Object.entries(GAS_LIFT).map(([g, kg]) => [g, Math.ceil((m.t * 1000) / kg)])) as Record<LiftGas, number>;
+  const L = r.report.lift;
+  return { t: m.t, com, blocks: m.blocks, heaviest: m.heaviest, need, ...(L && L.volume ? { lift: { volume: L.volume, liftT: L.liftT, ratio: L.ratio } } : {}) };
 }

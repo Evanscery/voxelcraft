@@ -380,7 +380,7 @@ export function chimney(b: B, o: ChimneyOptions) {
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) for (let y = o.y; y <= o.top; y++) b.set([o.at[0] + i, y, o.at[1] + j], block);
   const slab = familyOf(b, block, "slab");
   for (let i = -1; i <= n; i++) for (let j = -1; j <= n; j++) if (i < 0 || j < 0 || i >= n || j >= n) b.set([o.at[0] + i, o.top, o.at[1] + j], slab, { type: "top" });
-  if (o.smoke !== false) b.set([o.at[0], o.top + 1, o.at[1]], "campfire", { lit: "true", signal_fire: "false" });
+  if (o.smoke !== false) b.set([o.at[0], o.top + 1, o.at[1]], "campfire", { lit: "true" });
   return { top: o.top + 1 };
 }
 
@@ -459,13 +459,16 @@ export interface TowerOptions {
   corners?: string;
   /** 挑台（瞭望廊）：在 y 处绕塔一圈外挑 width 格（默认 1）的楼面 + 栏杆，下面倒置台阶作托架 */
   balcony?: { y: number; width?: number; railing?: string; floor?: string; corbels?: string | false };
+  /** 塔内螺旋楼梯通到最高一层楼板（有楼层且塔内够宽时默认 true） */
+  stairs?: boolean;
 }
 /** 塔：多边形/圆形墙身 + 分层楼板与窗 + 锥顶/穹顶/洋葱顶/平顶城垛 */
 export function tower(b: B, o: TowerOptions) {
   const fp: Footprint = o.fp ?? (o.sides === 0 ? { circle: { center: o.center ?? [0, 0], r: o.r ?? 4 } } : { regular: { center: o.center ?? [0, 0], r: o.r ?? 4, sides: o.sides ?? 8 } });
   const block = o.block ?? b.st.masonry, fh = Math.max(3, o.floor ?? 5), top = o.y + o.height - 1, roofType = o.roof ?? "cone";
   const s = toShape(fp), cs = cells(s), rc = new Set(ring(s, cs).map(([x, z]) => `${x},${z}`));
-  for (let y = o.y + fh; y < top; y += fh) for (const [x, z] of cs) if (!rc.has(`${x},${z}`)) b.set([x, y - 1, z], woodPart(b.st.wood, "planks"));
+  let lastFloor = 0;
+  for (let y = o.y + fh; y < top; y += fh) { lastFloor = y; for (const [x, z] of cs) if (!rc.has(`${x},${z}`)) b.set([x, y - 1, z], woodPart(b.st.wood, "planks")); }
   b.walls({ fp, y: o.y, height: o.height, block, corners: o.corners, door: o.door, windows: o.windows === false ? undefined : { width: 1, height: 2, sill: 2, perEdge: 1 } });
   // 每层的窗：walls 只开在第一层，其余层复制
   if (o.windows !== false) for (let base = o.y + fh; base + 3 < top; base += fh) b.walls({ fp, y: base, height: Math.min(fh, top - base + 1), block, corners: o.corners, windows: { width: 1, height: 2, sill: 2, perEdge: 1 } });
@@ -499,7 +502,17 @@ export function tower(b: B, o: TowerOptions) {
     if (o.battlements !== false) battlements(b, { fp, y: top + 1, block: typeof block === "string" ? block : b.st.masonry });
     peak = top + 2;
   }
-  return { top, peakY: peak, cells: cs };
+  // 楼层之间的螺旋楼梯：塔心 3×3 盘旋上升（外面再留一圈走道），每层楼板被楼梯穿过处自动开洞
+  let stairs = false;
+  if (lastFloor && o.stairs !== false) {
+    const inner = new Set(cs.filter(c => !rc.has(c.join(","))).map(c => c.join(",")));
+    const n = cs.length, mx = Math.round(cs.reduce((a, c) => a + c[0], 0) / n), mz = Math.round(cs.reduce((a, c) => a + c[1], 0) / n);
+    let fits = true;
+    for (let dx = -2; dx <= 2 && fits; dx++) for (let dz = -2; dz <= 2; dz++) if (!inner.has(`${mx + dx},${mz + dz}`)) { fits = false; break; }
+    if (fits) { spiralStair(b, { center: [mx, mz], y: o.y, to: lastFloor }); stairs = true; }
+    else if (o.stairs) b.issue("tower_stairs", `塔内太窄放不下螺旋楼梯（塔心要 5×5 的空地），上层楼板走不上去：加大 r，或在塔外接楼梯`);
+  }
+  return { top, peakY: peak, cells: cs, stairs };
 }
 
 export interface SpiralOptions { center: V2; y: number; to: number; r?: number; block?: string; core?: string; clockwise?: boolean }
@@ -521,6 +534,8 @@ export function spiralStair(b: B, o: SpiralOptions) {
     const dx = Math.sign(nx - x), dz = Math.sign(nz - z);
     const facing: Dir = dx > 0 ? "east" : dx < 0 ? "west" : dz > 0 ? "south" : "north";
     b.set([x, y, z], stair, { facing, half: "bottom" });
+    // 方环四角的台阶与中心柱、前后台阶都只是斜着挨：下面垫一块倒置台阶当梯梁，和前一级面相接
+    if (Math.abs(x - cx) === r && Math.abs(z - cz) === r && b.isEmpty([x, y - 1, z])) b.set([x, y - 1, z], stair, { facing: OPPOSITE[facing], half: "top" });
   }
   const last = loop[steps % loop.length];
   return { top: o.to, exit: last };

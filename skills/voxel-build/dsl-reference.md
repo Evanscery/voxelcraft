@@ -1,6 +1,6 @@
 # VoxelCraft DSL 参考
 
-脚本是普通 JS（同步执行），全局可用 `b`（或 `const b = build()`），以及 `range / mix / noise / fbm / smoothstep / lerp / clamp / rand / log / groundY / siteY / slopeAt / scanSite` 这几个函数（等同于 `b.range` 等）。无 import，无文件/网络访问。
+脚本是普通 JS（同步执行），全局可用 `b`（或 `const b = build()`），以及 `range / mix / noise / fbm / smoothstep / lerp / clamp / rand / log / groundY / siteY / slopeAt / scanSite / prefab / layout / variants / focal` 这几个函数（等同于 `b.range` 等）。无 import，无文件/网络访问。
 **坐标**：`[x,y,z]`，+x=东，+z=南，+y=上。**矩形**：`[[x1,z1],[x2,z2]]`，两端都包含。一格默认 0.5 m。
 **方块**：原版 1.21 id，可带属性：`"spruce_stairs[facing=east,half=top]"`。也可传函数 `(x,y,z)=>"stone"|null` 按位置选材质。建造只能用原版方块（场地里的模组方块原样保留）。
 **材料缺省值**来自当前风格 `b.style(...)`（见「风格」）：下文写「默认按风格」的参数不传时取风格里的木、柱、石、墙面、屋面、栏杆、玻璃、门。
@@ -108,10 +108,10 @@ logs 会报告柱数、柱长范围和贯层数。返回 `{pillars, legs:{count,
 ### `floorplan({rect | clip, y, height=5, rooms:[{name, use?, rect, back?, door?, decor?}], wall?, wood?, doors=true, furnish=true, decor=0.5, theme?})`
 按用途划分室内空间：
 - **坐标**：`rect` 为建筑外墙轮廓（外墙由 facade/room/hall 砌）。每个房间的 `rect` 含四周墙线，相邻房间共用一条墙线。
-- **不规则平面**：`clip` 传可用格列表（如 `hull().levels[i].cells`、圆塔内圈），代替 `rect`：隔墙、门洞、家具只落在这些格里，之外当外墙；靠墙的家具顺着弯曲的外壳摆。
+- **不规则平面**：`clip` 传可用格列表（如 `hull().levels[i].cells`、圆塔内圈），代替 `rect`：隔墙、门洞、家具只落在这些格里，之外当外墙；靠墙的家具顺着弯曲的外壳摆。房间 `rect` 可以比外壳宽，登记（报告、平面图标签）时只算落在 `clip` 里的部分。
 - **隔墙与门洞**：砌出房间之间的隔墙（角上立柱），相邻房间共用墙段的中点自动开 1×2 的门洞；`doors:"door"` 装上风格的门（朝向自动）。房间的 `door:"south"`（或数组）在该侧墙中点开门，外墙也行——走廊尽头、外门用它。
 - **软装**：摆完家具后自动 `decorate`（见下），`decor` 为密度（0–1，`false` 不要），单间可用 `rooms[i].decor` 覆盖；`theme` 默认跟随风格。
-- **家具**：按 `use` 布置，只沿墙和中央摆放，门洞旁留空（`back` 为里侧墙）：
+- **家具**：按 `use` 布置，沿墙和中央摆放，门洞旁、楼梯上下口留空（`back` 为里侧墙）。两向净宽都 ≥ 14 的大房间，会按 6 格网格在厅中间补同用途的家具组（工作台组、箱桶堆、书架、锅炉筒、晶柱等），组间留 4 格通道：
 
 | use | 布置 |
 |---|---|
@@ -144,14 +144,14 @@ logs 会报告柱数、柱长范围和贯层数。返回 `{pillars, legs:{count,
 - `room_unreachable` 走不进；`room_blocked` 家具把房间隔断，有一部分走不到。
 - `room_unfurnished` 看不出用途：缺这类房间的必需物（卧室的床、厨房的灶、驾驶舱的舵轮与前窗…），会列出缺什么。
 - `room_dark` 光照按原版规则算（灯 15 级、每格衰减 1、整块不透明方块挡光），报黑格比例和最暗处坐标。
-- `room_sparse` 大房间东西太少；`room_cramped` 家具占满，没处走。
+- `room_sparse` 大房间东西太少（只数地面上 3 格内的陈设，天花梁、吊灯不算）；`room_cramped` 家具占满，没处走。
 - `zoning`：房间重叠、重名、厨房与餐厅不相邻、卧室贴着轮机舱/铁匠铺/工坊。有房间时，`voxel_finish` 另出分层平面图 `final-plan.jpg`（每层一张，标房间名）、沿长轴的纵剖面 `final-section.jpg` 和剖切透视 `final-interior.jpg`——房间名就是图上的标签，起有意义的名字。
 单独布置一个房间用 `furnish({rect(可用室内), y, use, back?, height?, mask?, light?})`。
 
 ### `decorate({rect, y, height=4, use?, theme?, density=0.6, mask?, light=true, rug?, beams?, wall?, corners?, tables?, seed?})` 室内软装
 在已摆家具的房间里补"有人住"的细节，只放进空格、不覆盖已有方块，同一脚本结果固定：
-- 地毯（带边框色）、墙面装饰轮换（画按墙面空位挑尺寸、旗帜、挂轴、挂框里放与用途相关的器物、壁架 + 蜡烛、铜管、晶簇）、墙角（盆栽、杂物）、桌面蜡烛与花、天花梁。
-- 补灯：按网格从天花吊灯（锁链 + 灯）补到没有黑格；`light:false` 不补。
+- 地毯（带边框色；大厅里切成几块、块间露出地板）、墙面装饰轮换（画按墙面空位挑尺寸、旗帜、挂轴、挂框里放与用途相关的器物、壁架 + 蜡烛、铜管、晶簇）、墙角（盆栽、杂物）、桌面蜡烛与花、天花梁。
+- 补灯：按网格从天花吊灯（锁链 + 灯）补到没有黑格；`light:false` 不补。楼梯井上方不挂梁、不吊灯（免得挡头）。
 - `theme`：`generic / medieval / japanese / chinese / gothic / steampunk / fantasy`（`b.themes()` 列出），或覆盖字段 `{rug:["red","yellow"], lamp, plants, flowers, art, banner, candle, clutter, beams, ivy}`。日式不铺地毯、挂白色挂轴；奇幻挂晶簇；蒸汽朋克挂铜管。
 - 走廊只补灯。返回各类数量。
 
@@ -312,7 +312,7 @@ b.terrain({ rect, height: (x, z) => 20 + cliff(z - 30) + fbm(x, z, 20, 3) * 2 })
 | `chimney({at:[x,z], y, top, block="bricks", size=1, smoke=true})` | 烟囱：y 到 top，顶部压檐 + 营火冒烟 |
 | `dormer({at:[x,z], out, y, width=3, height=2, depth=3, wall?, roof?})` | 老虎窗：坡屋面上伸出的小山墙 + 窗 |
 | `dome({center:[x,y,z], r, height?, block?, kind="dome", finial?})` | 穹顶 / 洋葱顶（`kind:"onion"`），`center` 为底面中心 |
-| `tower({fp \| center+r+sides, y, height, block?, roof="cone", roofMaterial?, pitch?, overhang=1, finial?, floor?, windows?, door?:{edge}, battlements?, corners?, balcony?})` | 塔楼：多边形/圆平面（`sides:0` 为圆）墙体 + 屋顶（`cone` / `pyramid` / `dome` / `onion` / `flat` / `none`）+ 楼层板（`floor` 层高，默认 5）+ 每层每边一扇窗（`windows:false` 不要） + 门 + 顶部城垛。尖顶默认加顶饰（点缀色块 + 避雷针）。`balcony:{y, width=1, railing?, floor?, corbels?}` 在 y 处绕塔一圈外挑的瞭望廊（栏杆 + 倒置台阶托架）。返回 `{top, peakY, cells}` |
+| `tower({fp \| center+r+sides, y, height, block?, roof="cone", roofMaterial?, pitch?, overhang=1, finial?, floor?, windows?, door?:{edge}, battlements?, corners?, balcony?})` | 塔楼：多边形/圆平面（`sides:0` 为圆）墙体 + 屋顶（`cone` / `pyramid` / `dome` / `onion` / `flat` / `none`）+ 楼层板（`floor` 层高，默认 5）+ 每层每边一扇窗（`windows:false` 不要） + 门 + 顶部城垛。尖顶默认加顶饰（点缀色块 + 避雷针）。`balcony:{y, width=1, railing?, floor?, corbels?}` 在 y 处绕塔一圈外挑的瞭望廊（栏杆 + 倒置台阶托架）。有楼层且塔心有 5×5 空地（r ≥ 4 左右）时，自动在塔心加一部螺旋楼梯通到最高一层楼板（`stairs:false` 不要）；楼层板在 `y + floor·k`，要在塔里放房间就把 `floorplan` 的 y 对齐到这些楼层。返回 `{top, peakY, cells, stairs}` |
 | `spiralStair({center:[x,z], y, to, r=2, block?, core?, clockwise?})` | 螺旋楼梯：绕中心柱从 y 升到 to，塔内用 |
 | `ship({at:[x,z], facing="north", y?, length=21, beam=7, masts=2, wood?, sail="white_wool"})` | 方块砌的大船：船壳（水线下封闭）、甲板、桅杆与帆，浮在水面（`y` 默认取水面）。`at` 是船中心；船宽 `beam`、帆比船宽两侧各多约 1 格。和码头、岸边构件重叠会报 `ship_collision`。返回 `{deck, length}` |
 
@@ -323,11 +323,12 @@ b.terrain({ rect, height: (x, z) => 20 + cliff(z - 30) + fbm(x, z, 20, 3) * 2 })
 | 方法 | 说明 |
 |---|---|
 | `hull({at:[x,z], deck, facing="north", length, beam, depth?, bow="pointed", levels?, levelHeight=4, block?, deckBlock?, floorBlock?, keel?, wale?, rail?, portholes?})` | 流线型船体（船、吊舱、飞艇的船身）：`bow`：`pointed` 尖首方尾 / `round` 两端浑圆 / `blunt` 近乎方头。船壳下部收窄、两端上翘；主甲板在 `deck`，甲板下 `levels` 层内部楼板（层高 `levelHeight`，默认 `(depth-2)/levelHeight` 层）、各层舷窗（`portholes:{every=3, block="glass"}`）、甲板下腰线 `wale`、甲板边护栏 `rail`、底部龙骨与首柱 `keel`（原木）。返回 `{deck, keel, deckRect, deckCells, levels:[{y, floor, height, cells, rect}], at(s,w,y), width(s,y), bow, stern, sMin, sMax}`——`levels[i].cells` 直接给 `floorplan({clip})` |
-| `envelope({center:[x,y,z], length, radius, facing="north", block="white_wool", alt?, gores=8, squash=1, ribs?, fins?, nose?, tail?})` | 气囊（齐柏林式）：钝圆艇首、渐尖艇尾的一格厚空心壳；`alt` + `gores` 做纵向分瓣条纹，`squash<1` 压扁；`ribs:{every=6, block?}` 环向肋骨 + 顶/底纵梁（`false` 不要）；`fins:{size?, count=4\|3, block?, edge?}` 艇尾十字尾翼。返回 `{top, bottom, at(s,w,dy), bottomAt(s), nose, tailEnd}`（`bottomAt(s)` = 站位 s 处气囊底面 y，吊索从这里往下接）。蒙皮要像织物：用羊毛或浅色陶瓦，`alt` 选明显不同的颜色，分瓣才看得出；砂岩、石类会读成石头 |
+| `envelope({center:[x,y,z], length, radius, facing="north", block="white_wool", alt?, gores=8, squash=1, ribs?, fins?, nose?, tail?})` | 气囊（齐柏林式）：钝圆艇首、渐尖艇尾的一格厚空心壳；`alt` + `gores` 做纵向分瓣条纹，`squash<1` 压扁；`ribs:{every, block?}` 环向肋骨（`every` 默认 max(6, 长度/12)） + 顶/底纵梁（`false` 不要）；`fins:{size?, count=4\|3, block?, edge?}` 艇尾十字尾翼。返回 `{top, bottom, at(s,w,dy), bottomAt(s), nose, tailEnd}`（`bottomAt(s)` = 站位 s 处气囊底面 y，吊索从这里往下接）。蒙皮要像织物：用羊毛或浅色陶瓦，`alt` 选明显不同的颜色，分瓣才看得出；砂岩、石类会读成石头 |
 | `propeller({at:[x,y,z], facing="north"\|"up", r=3, blades=4, block?, hub?, shaft=0, shaftBlock="lightning_rod", phase=45, selfPowered?})` | 螺旋桨 / 旋翼：桨毂 + 中段加宽的桨叶，桨盘垂直于 `facing`（`up` 为升力旋翼）；`shaft` 格传动轴从桨毂向后伸。要用 `shaft` 接到 `engine`，`selfPowered:true`（风车、魔法驱动）除外。桨盘从正侧面看只是一条线：`r` 取气囊半径的 0.35–0.5，装在外伸支架或艇尾，让斜视角能看到整个桨盘 |
 | `engine({at:[x,y,z], facing="north", kind="steam", size=1, kW?, block?, stack?, name?})` | 动力源，`facing` 为输出轴方向：`steam` 卧式锅炉 + 炉膛 + 冒烟烟囱、`diesel` 缸体 + 活塞排 + 排气管、`arcane` 晶体柱 + 玻璃罩 + 光棒、`clockwork` 簧盒 + 两侧齿轮。`size` 1–3。返回 `{output, kW}`，`output` 是输出轴端点 |
 | `shaft({path:[[x,y,z],...], block="polished_basalt", joint="copper_block"})` | 传动轴：同 `pipe` 的直角折线，把 `engine().output` 接到桨毂或机器（首尾要和它们面相接） |
 | `craft({kind:"airship"\|"ship"\|"machine", gas?, realism?, facing?, name?}, fn?)` | 声明整机：`fn` 里放的就是这台机器；不传 `fn` 则整个建筑都算。详见 `mech.md` |
+| `weigh()` | 称重：到这一行为止（`craft` 回调里即这台机器）已放方块的质量 `t`、重心 `com`（局部坐标）、托起它各气体要的囊内体积 `need`（m³）。先放重物再按它定气囊的位置和大小，不要自己估。详见 `mech.md` |
 | `part(kind, {at, cells?, name?, data?})` | 登记自建部件（自己砌的气囊、尾翼、舵、机器），`kind`：`lift / thruster / power / transmission / control_surface / hull / ballast / machine`。详见 `mech.md` |
 | `gear({at:[x,y,z], axis="z", r=3, teeth?, block="copper_block", hub?, spokes=true})` | 装饰齿轮：轮缘 + 齿 + 轮辐，盘面垂直于 `axis` |
 | `pipe({path:[[x,y,z],...], block="lightning_rod", joint?, carries="steam"})` | 管道：折点间直角管路（非轴对齐段自动拆成 x→z→y），细管（避雷针、末地烛、锁链、栅栏、墙）自动顺管向，折点加接头（细管默认 `copper_block`）。机械分析里管道也能把动力连过去；纯装饰的设 `carries:false` |
@@ -379,8 +380,16 @@ const street = [[0, 40], [60, 40], [90, 70]];
 house.placeAll(b.layout({ path:{ points:street, every:9, offset:7 }, avoid:[plaza] }));
 ```
 
+### `variants([prefabA, prefabB, …], {weights?, seed?})` 几种户型轮流摆
+返回的对象和单个 prefab 一样用 `place` / `placeAll`：按 `weights`（默认各 1）排成固定循环，相邻尽量不同。一条街上混摆店铺、住宅、酒馆，比一个模板换颜色更不单调。
+```js
+const row = b.variants([shop, house, tavern], { weights:[3, 2, 1] });
+row.placeAll(b.layout({ path:{ points:street, every:10, offset:8 } }));
+```
+
 ### `focal(name, [min, max] | {at, r=10})` 特写区域
 作品长边超过约 90 格时，成品图上每格只剩几个像素，`voxel_finish` 和评论员会额外出特写图。用 `focal` 指定最想被看清的地方（主入口、主殿、广场），不指定时自动取方块最密处和最高处。
+- 作品分成几个区（街区、广场、主殿、园林）时，**每个区标一个 focal**（最多 4 个）。标了两个以上时，`voxel_build` 会报 `districts`：每区方块数、方块种类、细节形状（楼梯/台阶/栏杆/窗格/灯/门/活板门/地毯）占比；明显比别的区单薄的报 `district_plain`，`weakest` 是最朴素的区。评论员也会逐区看特写。第二轮的修改优先花在最朴素的区上。
 
 ## 地形与植被
 

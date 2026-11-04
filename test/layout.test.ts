@@ -78,3 +78,44 @@ describe("特写区域", () => {
     expect(focalsFor(big, analyze(big).building)).toEqual([{ name: "门", min: [9, -4, -6], max: [21, 8, 6] }]);
   });
 });
+
+describe("variants：几种户型轮流摆", () => {
+  it("按权重循环、相邻不同、结果固定", () => {
+    const run = () => {
+      const b = new Dsl({ isKnown: () => true, suggest: () => [] }), seen: string[] = [];
+      const mkP = (n: string) => b.prefab(n, () => { seen.push(n); });
+      const g = b.variants([mkP("a"), mkP("b"), mkP("c")], { weights: [3, 2, 1] });
+      g.placeAll(Array.from({ length: 12 }, (_, i) => ({ x: i * 10, y: 0, z: 0, facing: "south" as const, i })));
+      return seen;
+    };
+    const s = run();
+    expect(s).toEqual(run());
+    expect(s.filter(n => n === "a").length).toBe(6);
+    expect(s.filter(n => n === "b").length).toBe(4);
+    expect(s.filter(n => n === "c").length).toBe(2);
+    for (let i = 1; i < 6; i++) expect(s[i]).not.toBe(s[i - 1]);
+  });
+});
+
+describe("分区细节：注意力摊薄", () => {
+  it("标了多个分区时，点名只有体块的那个区", async () => {
+    const { districtStats, weakestDistrict } = await import("../src/analyze/focals.js");
+    const b = new Dsl({ isKnown: () => true, suggest: () => [] });
+    // 三个 10×10 区：前两个有楼梯、栏杆、灯笼和多种方块，第三个只有一块石砖体块
+    for (const x0 of [0, 20]) {
+      b.fill([x0, 0, 0], [x0 + 9, 3, 9], "bricks");
+      b.fill([x0, 4, 0], [x0 + 9, 4, 9], "oak_stairs[facing=north]");
+      b.fill([x0, 5, 0], [x0 + 9, 5, 0], "oak_fence");
+      b.set([x0 + 2, 5, 5], "lantern"); b.set([x0, 1, 0], "oak_door"); b.set([x0 + 3, 2, 0], "glass_pane");
+      b.fill([x0, 0, 9], [x0 + 9, 0, 9], "cobblestone");
+    }
+    b.fill([40, 0, 0], [49, 5, 9], "stone_bricks");
+    b.focal("街区", [[0, 0, 0], [9, 8, 9]]); b.focal("广场", [[20, 0, 0], [29, 8, 9]]); b.focal("主殿", [[40, 0, 0], [49, 8, 9]]);
+    const ds = districtStats(b, b.meta.focals);
+    expect(ds.map(d => d.name)).toEqual(["街区", "广场", "主殿"]);
+    expect(ds[2].detail).toBe(0);
+    expect(ds[2].plain).toBe(true);
+    expect(ds[0].plain).toBeFalsy();
+    expect(weakestDistrict(ds)?.name).toBe("主殿");
+  });
+});

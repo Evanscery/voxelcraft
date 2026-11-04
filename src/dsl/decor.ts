@@ -117,16 +117,26 @@ export function decorate(b: Dsl, o: DecorateOptions) {
   const out = { rug: 0, wall: 0, corners: 0, tables: 0, beams: 0, lights: 0 };
   const taken = new Set<string>(); // 实体（画、挂框）占的格：isEmpty 看不到实体
   const empty = (p: V3) => b.isEmpty(p) && !taken.has(p.join(","));
+  // 楼梯井：地面以上还有台阶 / 梯子的列，天花梁和吊灯会挡住上楼人的头，不放
+  const stairCol = (x: number, z: number) => { for (let yy = y + 1; yy < y + H; yy++) { const s = b.get([x, yy, z]); if (s && /_stairs$|^ladder$|scaffolding/.test(parseState(s).name)) return true; } return false; };
   const floorAt = (x: number, z: number) => b.get([x, y - 1, z]) !== null;
   const bare = use !== undefined && BARE.has(use);
 
-  // 地毯：房间中部（离墙 1 格，大房间 2 格），外圈边框色
+  // 地毯：房间中部（离墙 1 格，大房间 2 格），外圈边框色。
+  // 大厅里一整块铺满会在平面图上读成一圈边框线：每向超过 11 格就切成几块，块间留 2 格地板
   if (!bare && th.rug && (o.rug ?? (use ? RUG_USES.has(use) : false)) && Math.min(x2 - x1, z2 - z1) >= 4) {
-    const m = Math.min(x2 - x1, z2 - z1) >= 8 ? 2 : 1, [ax, az, bx, bz] = [x1 + m, z1 + m, x2 - m, z2 - m];
-    for (let x = ax; x <= bx; x++) for (let z = az; z <= bz; z++) {
-      if (!inRoom(x, z) || !floorAt(x, z) || !empty([x, y, z])) continue;
-      const edge = x === ax || x === bx || z === az || z === bz;
-      b.set([x, y, z], `${edge ? th.rug[1] : th.rug[0]}_carpet`); out.rug++;
+    const m = Math.min(x2 - x1, z2 - z1) >= 8 ? 2 : 1;
+    const split = (a: number, c: number): [number, number][] => {
+      const total = c - a + 3, n = Math.ceil(total / 13), slot = total / n;
+      return Array.from({ length: n }, (_, i) => [a + Math.round(i * slot), a + Math.round((i + 1) * slot) - 3] as [number, number]);
+    };
+    for (const [ax, bx] of split(x1 + m, x2 - m)) for (const [az, bz] of split(z1 + m, z2 - m)) {
+      if (bx - ax < 2 || bz - az < 2) continue;
+      for (let x = ax; x <= bx; x++) for (let z = az; z <= bz; z++) {
+        if (!inRoom(x, z) || !floorAt(x, z) || !empty([x, y, z])) continue;
+        const edge = x === ax || x === bx || z === az || z === bz;
+        b.set([x, y, z], `${edge ? th.rug[1] : th.rug[0]}_carpet`); out.rug++;
+      }
     }
   }
   // 墙面：每条墙线上每隔 gap 格挂一件（主题轮换），离墙角、门洞各留一格
@@ -243,7 +253,7 @@ export function decorate(b: Dsl, o: DecorateOptions) {
     for (let t = (alongX ? x1 : z1) + 1; t < (alongX ? x2 : z2); t += 3) {
       for (let s = alongX ? z1 : x1; s <= (alongX ? z2 : x2); s++) {
         const [x, z] = alongX ? [t, s] : [s, t];
-        if (!inRoom(x, z) || !empty([x, by, z]) || b.isEmpty([x, by + 1, z])) continue;
+        if (!inRoom(x, z) || !empty([x, by, z]) || b.isEmpty([x, by + 1, z]) || stairCol(x, z)) continue;
         b.set([x, by, z], beam, /_log$|_stem$|_wood$|^stripped_/.test(beam) ? { axis } : undefined); out.beams++;
       }
     }
@@ -258,15 +268,21 @@ export function decorate(b: Dsl, o: DecorateOptions) {
     const S = 6, ox = x1 + Math.min(2, Math.floor((x2 - x1) / 2)), oz = z1 + Math.min(2, Math.floor((z2 - z1) / 2));
     for (let gx = ox; gx <= x2; gx += S) for (let gz = oz; gz <= z2; gz += S) {
       if (sources.some(([sx, sz]) => Math.abs(sx - gx) + Math.abs(sz - gz) <= 5)) continue;
-      // 在网格点附近找一列：天花板下到灯的位置都空着
+      // 在网格点附近找一列：往上找真正的天花（坡屋顶、拱顶下没有平天花时，屋面底就是天花），其下到灯的位置都空着
+      const ly = y + Math.min(3, H - 1);
+      const ceil = (x: number, z: number) => { for (let yy = ly; yy <= y + H + 12; yy++) if (!b.isEmpty([x, yy, z])) return yy; return null; };
+      // 不规则平面里，船底 / 弧墙往里收的地方是抬高的一级「台」（不在 mask 里，但人能站上去），也要照到
+      const raised = (x: number, z: number) => { if (x < x1 || x > x2 || z < z1 || z > z2) return false; for (let sy = y + 1; sy <= ly - 2; sy++) if (!b.isEmpty([x, sy - 1, z]) && b.isEmpty([x, sy, z]) && b.isEmpty([x, sy + 1, z])) return true; return false; };
       const spot = ([[0, 0], [1, 0], [0, 1], [-1, 0], [0, -1]] as V2[]).map(([dx, dz]) => [gx + dx, gz + dz] as V2).find(([x, z]) => {
-        if (!inRoom(x, z) || b.isEmpty([x, y + H, z])) return false;
-        for (let yy = y + Math.min(3, H - 1); yy < y + H; yy++) if (!empty([x, yy, z])) return false;
-        return H >= 3;
+        if (!(inRoom(x, z) || raised(x, z)) || H < 3 || stairCol(x, z)) return false;
+        const c = ceil(x, z);
+        if (c === null || c <= ly) return false;
+        for (let yy = ly; yy < c; yy++) if (!empty([x, yy, z])) return false;
+        return true;
       });
       if (!spot) continue;
-      const [x, z] = spot, ly = y + Math.min(3, H - 1);
-      for (let yy = ly + 1; yy < y + H; yy++) b.set([x, yy, z], "chain", { axis: "y" });
+      const [x, z] = spot, top = ceil(x, z)!;
+      for (let yy = ly + 1; yy < top; yy++) b.set([x, yy, z], "chain", { axis: "y" });
       b.set([x, ly, z], lamp, /lantern/.test(lamp) ? { hanging: "true" } : undefined);
       sources.push(spot); out.lights++;
     }

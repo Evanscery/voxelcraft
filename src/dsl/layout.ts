@@ -54,6 +54,31 @@ export function prefab(b: B, name: string, fn: (b: B, v: PrefabVariant) => unkno
   return p;
 }
 
+/**
+ * 几种 prefab 轮流摆：按权重排成一个固定的循环（同一 seed 结果固定，相邻尽量不同），
+ * 返回的对象和单个 prefab 一样用 place / placeAll。
+ */
+export function variants(b: B, list: Prefab[], o: { weights?: number[]; seed?: number } = {}): Prefab {
+  if (!list.length) throw new Error("variants 需要至少一个 prefab");
+  const w = list.map((_, i) => Math.max(0, Math.round(o.weights?.[i] ?? 1)));
+  const bag: number[] = [];
+  w.forEach((n, i) => { for (let k = 0; k < n; k++) bag.push(i); });
+  if (!bag.length) throw new Error("variants 的 weights 全为 0");
+  const seed = o.seed ?? 4099;
+  // 固定种子洗牌，再把相邻重复的往后换
+  for (let i = bag.length - 1; i > 0; i--) { const j = Math.floor(hash3(seed, i, 271, 3) * (i + 1)); [bag[i], bag[j]] = [bag[j], bag[i]]; }
+  for (let i = 1; i < bag.length; i++) if (bag[i] === bag[i - 1]) { const j = bag.findIndex((x, k) => k > i && x !== bag[i - 1] && (k + 1 >= bag.length || bag[k + 1] !== bag[i - 1])); if (j > 0) [bag[i], bag[j]] = [bag[j], bag[i]]; }
+  const g: Prefab = {
+    name: list.map(p => p.name).join("|"), count: 0,
+    place(po) { const p = list[bag[g.count++ % bag.length]]; return p.place(po); },
+    placeAll(spots, extra = {}) {
+      for (const s of spots) g.place({ ...extra, at: [s.x, s.y, s.z], facing: s.facing });
+      return spots.length;
+    },
+  };
+  return g;
+}
+
 export interface Spot { x: number; y: number; z: number; facing: Dir; i: number }
 export interface LayoutOptions {
   /** 网格：rect 内每 every:[dx,dz] 一个点，jitter 随机偏移格数 */

@@ -14,6 +14,8 @@ T="$ROOT/bench/tasks/$TASK"
 [ -f "$T/task.json" ] || { echo "没有任务 $TASK"; exit 1; }
 field() { node -e 'const t=require(process.argv[1]); const v=t[process.argv[2]]; console.log(v===undefined?"":v)' "$T/task.json" "$1"; }
 NAME=$(field name); SITE=$(field site); MAXI=${MAXI:-2}
+# 大任务可在 task.json 里放宽 builder 的时限与轮数（timeoutMin 默认 45，maxTurns 默认 60）
+TMIN=$(field timeoutMin); TMIN=${TMIN:-45}; TURNS=$(field maxTurns); TURNS=${TURNS:-60}
 OUT="$ROOT/bench/runs/$(date +%Y%m%d-%H%M%S)-$TASK-$TAG"
 mkdir -p "$OUT/work"
 [ "${SKIP_BUILD:-0}" = 1 ] || node "$ROOT/scripts/build.mjs" > /dev/null
@@ -23,7 +25,7 @@ PROMPT="使用 voxel-build skill 完成下面的建筑需求。调用 voxel_star
 $(cat "$T/prompt.md")"
 
 echo "▶ builder [$TASK] → $OUT"
-( cd "$OUT/work" && VOXELCRAFT_RUNS="$OUT" VOXELCRAFT_CRITIQUE="${CRITIQUE:-1}" timeout 45m claude -p "$PROMPT" ${MODEL:+--model "$MODEL"} --plugin-dir "$ROOT" --max-turns 60 \
+( cd "$OUT/work" && VOXELCRAFT_RUNS="$OUT" VOXELCRAFT_CRITIQUE="${CRITIQUE:-1}" timeout "${TMIN}m" claude -p "$PROMPT" ${MODEL:+--model "$MODEL"} --plugin-dir "$ROOT" --max-turns "$TURNS" \
     --dangerously-skip-permissions --output-format stream-json --verbose > "$OUT/transcript.jsonl" 2> "$OUT/builder.err" ) \
   || echo "⚠ builder 退出码 $?"
 
@@ -56,7 +58,7 @@ ${SITE:+场地是给定的：不要评价或扣分于场地本身的属性（坡
 }请用 Read 工具查看这些图：$IMGS。先写优点与问题（定性评价是主要输出），再按标准打分；只评价图像，不需要看任何代码。"
   # 独立评委（各自全新会话）并行打分，取中位数
   for k in $(seq 1 "${JUDGES:-2}"); do
-    ( cd "$RUN" && timeout 12m claude -p "$JUDGE" ${JUDGE_MODEL:+--model "$JUDGE_MODEL"} --allowedTools Read --max-turns 10 --output-format json > "$OUT/judge-$k.json" 2> "$OUT/judge-$k.err" ) || echo "⚠ judge $k 退出码 $?" &
+    ( cd "$RUN" && timeout 12m claude -p "$JUDGE" ${JUDGE_MODEL:+--model "$JUDGE_MODEL"} --allowedTools Read --max-turns 16 --output-format json > "$OUT/judge-$k.json" 2> "$OUT/judge-$k.err" ) || echo "⚠ judge $k 退出码 $?" &
   done
   wait
 fi

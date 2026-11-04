@@ -123,7 +123,9 @@ export function interior(b: Builder): InteriorReport | undefined {
       for (let y = r.y; y < r.y + H; y++) {
         const p = info(w.getId(x, y, z));
         if (!p) continue;
-        items++; names.push(p.name);
+        // 陈设只数人够得着的高度（地面上 3 格内）：天花梁、吊灯链不让空房间显得"满"
+        if (y < r.y + 3) items++;
+        names.push(p.name);
         kinds.add(p.name.replace(MATERIAL_PREFIX, ""));
       }
       for (let y = r.y - 1; y <= r.y + 1; y++) {

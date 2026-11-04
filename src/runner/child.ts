@@ -10,7 +10,7 @@ import { BuildLimitError, scriptLine } from "../dsl/builder.js";
 import { analyze } from "../analyze/checks.js";
 import { roomIssues } from "../analyze/rooms.js";
 import { analyzeCraft } from "../mech/analyze.js";
-import { focalsFor } from "../analyze/focals.js";
+import { districtStats, focalsFor, weakestDistrict } from "../analyze/focals.js";
 import { siteGrid, siteMetrics } from "../analyze/site.js";
 import { loadSite } from "../site/site.js";
 import { diffExport } from "../blueprint/export.js";
@@ -33,6 +33,7 @@ const context = vm.createContext({
   range: b.range.bind(b), mix: b.mix.bind(b), noise: b.noise.bind(b), rand: b.rand.bind(b), log: b.log.bind(b), groundY: b.groundY.bind(b),
   siteY: (x: number, z: number) => b.siteY(x, z), slopeAt: (x: number, z: number, r?: number) => b.slopeAt(x, z, r),
   scanSite: (o: any) => b.scanSite(o),
+  prefab: (n: string, fn: any) => b.prefab(n, fn), layout: (o: any) => b.layout(o), variants: (l: any, o: any) => b.variants(l, o), focal: (n: string, box: any) => b.focal(n, box),
   fbm: b.fbm.bind(b), smoothstep: b.smoothstep.bind(b), lerp: b.lerp.bind(b), clamp: b.clamp.bind(b),
   console: { log: (...a: unknown[]) => b.log(...a), warn: (...a: unknown[]) => b.log(...a), error: (...a: unknown[]) => b.log(...a) },
 });
@@ -63,6 +64,10 @@ if (b.meta.craft && process.env.VC_MECH !== "0") {
   mech = r.report; b.issues.push(...r.issues);
 }
 const focals = focalsFor(b, analysis.building), prefabs = (b.meta as any).prefabs as Record<string, number> | undefined;
-const report = { fatal, issues: b.issues, logs: b.logs, notes: b.meta.notes, execMs, ...(focals.length ? { focals } : {}), ...(prefabs ? { prefabs } : {}), analysis: { ...analysis, ...(site ? { site, siteGrid: siteGrid(b) } : {}), ...(mech ? { mech } : {}) } };
+// 分区细节：脚本用 focal 标了两个以上分区时才比（自动挑的“最密处/最高处”不是分区）
+const districts = b.meta.focals.length >= 2 ? districtStats(b, focals) : undefined;
+const weak = districts && weakestDistrict(districts);
+if (weak?.plain) b.issues.push({ type: "district_plain", message: `分区「${weak.name}」比其他区朴素：细节形状（楼梯/台阶/栏杆/窗格/灯/门/活板门）占 ${Math.round(weak.detail * 100)}%、${weak.kinds} 种方块（其他区见 districts）。第二轮把修改集中在这个区：檐口与窗框、栏杆、灯、招牌、台阶、地面铺装与陈设` });
+const report = { fatal, issues: b.issues, logs: b.logs, notes: b.meta.notes, execMs, ...(focals.length ? { focals } : {}), ...(prefabs ? { prefabs } : {}), ...(districts ? { districts, weakest: weak?.name } : {}), analysis: { ...analysis, ...(site ? { site, siteGrid: siteGrid(b) } : {}), ...(mech ? { mech } : {}) } };
 writeFileSync(join(outDir, "build.json"), JSON.stringify(report, null, 1));
 process.exit(0);

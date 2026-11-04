@@ -1,0 +1,3 @@
+{ "name": "skycity", "title": "T8 超级空艇·空中城邦（天空，无场地；大规模 + 多风格建筑群 + 多层分舱 + 机械可信）", "maxIter": 2,
+  "timeoutMin": 70, "maxTurns": 80,
+  "keys": { "form": "整体造型", "styles": "多风格建筑群", "zoning": "功能分区", "mechanics": "机械与浮升", "scale": "规模与细节" } }

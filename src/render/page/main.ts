@@ -218,13 +218,15 @@ export class Renderer {
     return this.gl.domElement;
   }
 
-  panel(v: View, size: number, section?: Section, labels?: Job["labels"]): HTMLCanvasElement {
-    const def = viewCamera(this.sb, v, 1, undefined, undefined, this.focus);
-    const out = canvas(size, size), ctx = out.getContext("2d")!;
+  /** 一张视图；aspect > 1 时画成宽 size、高 size/aspect 的横条（细长平面的分层平面图） */
+  panel(v: View, size: number, section?: Section, labels?: Job["labels"], aspect = 1): HTMLCanvasElement {
+    const def = viewCamera(this.sb, v, aspect, undefined, undefined, this.focus);
+    const W = size, Hh = Math.round(size / aspect);
+    const out = canvas(W, Hh), ctx = out.getContext("2d")!;
     const ortho = !!def.axes;
     if (ortho) {
-      ctx.fillStyle = "#eef1f4"; ctx.fillRect(0, 0, size, size);
-      grid(ctx, def, this.sb, size, false);
+      ctx.fillStyle = "#eef1f4"; ctx.fillRect(0, 0, W, Hh);
+      grid(ctx, def, this.sb, W, Hh, false);
     }
     const f = this.focus;
     if (ortho && this.cutFront && f && v !== "top") {
@@ -235,25 +237,25 @@ export class Renderer {
     // 俯视图用近乎正上方的光：斜射的阳光会把山墙的影子投在一侧的四坡上，俯视时像一块不对称的黑斑
     const sunAt = this.sb.sun.position.clone();
     if (v === "top") this.sb.sun.position.copy(this.sb.center).addScaledVector(new THREE.Vector3(0, 1, 0.04).normalize(), this.sb.radius * 2);
-    ctx.drawImage(this.draw(def, size, size, !ortho), 0, 0);
+    ctx.drawImage(this.draw(def, W, Hh, !ortho), 0, 0);
     this.sb.sun.position.copy(sunAt);
     this.gl.clippingPlanes = [];
-    if (ortho) grid(ctx, def, this.sb, size, true);
+    if (ortho) grid(ctx, def, this.sb, W, Hh, true);
     // 房间名标签互相避让：与已放的标签重叠时上下错开（最多错开 3 个标签高）
     const placed: [number, number, number, number][] = [];
     for (const l of labels ?? []) {
       const p = new THREE.Vector3(l.at[0] + 0.5, l.at[1], l.at[2] + 0.5).project(def.cam);
       if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1) continue;
-      const px = l.size ?? 14, x = ((p.x + 1) / 2) * size, y0 = ((1 - p.y) / 2) * size;
+      const px = l.size ?? 14, x = ((p.x + 1) / 2) * W, y0 = ((1 - p.y) / 2) * Hh;
       ctx.font = `700 ${px}px sans-serif`;
       const w = ctx.measureText(l.text).width + 10, h = px + 8;
       const hit = (y: number) => placed.some(([a, c, bw, bh]) => Math.abs(a - x) * 2 < bw + w && Math.abs(c - y) * 2 < bh + h);
-      const y = [0, 1, -1, 2, -2, 3, -3].map(k => y0 + k * (h + 2)).find(v => !hit(v) && v > h / 2 && v < size - h / 2) ?? y0;
+      const y = [0, 1, -1, 2, -2, 3, -3].map(k => y0 + k * (h + 2)).find(v => !hit(v) && v > h / 2 && v < Hh - h / 2) ?? y0;
       placed.push([x, y, w, h]);
       tag(ctx, shown(l.text, l.alt), x, y, px);
     }
     label(ctx, section ? `${def.title} | SECTION ${section.axis}${section.axis === "y" ? "<=" : section.axis === "x" ? ">=" : "<="}${section.at}` : def.title, 8, 18, 13, "left");
-    ctx.strokeStyle = "#9aa4ae"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, size - 1, size - 1);
+    ctx.strokeStyle = "#9aa4ae"; ctx.lineWidth = 1; ctx.strokeRect(0.5, 0.5, W - 1, Hh - 1);
     return out;
   }
 
@@ -345,11 +347,11 @@ function label(ctx: CanvasRenderingContext2D, text: string, x: number, y: number
 }
 
 /** 正交视图的坐标网格（每 step 格一条线，标注方块坐标） */
-function grid(ctx: CanvasRenderingContext2D, def: ViewDef, sb: SceneBuilder, size: number, labels: boolean) {
+function grid(ctx: CanvasRenderingContext2D, def: ViewDef, sb: SceneBuilder, W: number, H: number, labels: boolean) {
   const ax = def.axes!, cam = def.cam;
   const span = Math.max(sb.size.x, sb.size.y, sb.size.z);
   const step = [2, 4, 8, 16, 32, 64].find(s => span / s <= 14) ?? 64;
-  const toPx = (p: THREE.Vector3) => { const v = p.clone().project(cam); return [((v.x + 1) / 2) * size, ((1 - v.y) / 2) * size]; };
+  const toPx = (p: THREE.Vector3) => { const v = p.clone().project(cam); return [((v.x + 1) / 2) * W, ((1 - v.y) / 2) * H]; };
   const coord = (a: "x" | "y" | "z") => ({ lo: Math.ceil(sb.min[a] / step) * step, hi: sb.max[a] - 1 });
   ctx.save();
   ctx.lineWidth = 1;
@@ -357,18 +359,18 @@ function grid(ctx: CanvasRenderingContext2D, def: ViewDef, sb: SceneBuilder, siz
   for (let t = hAxis.lo; t <= hAxis.hi; t += step) {
     const p = sb.center.clone(); p[ax.h] = t + 0.5;
     const [px] = toPx(p);
-    if (!labels) { ctx.strokeStyle = t === 0 ? "#b8c2cc" : "#dde3e8"; ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, size); ctx.stroke(); }
-    else label(ctx, String(t), px, size - 6, 11, "center");
+    if (!labels) { ctx.strokeStyle = t === 0 ? "#b8c2cc" : "#dde3e8"; ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, H); ctx.stroke(); }
+    else label(ctx, String(t), px, H - 6, 11, "center");
   }
   for (let t = vAxis.lo; t <= vAxis.hi; t += step) {
     const p = sb.center.clone(); p[ax.v] = t + 0.5;
     const [, py] = toPx(p);
-    if (!labels) { ctx.strokeStyle = t === 0 ? "#b8c2cc" : "#dde3e8"; ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(size, py); ctx.stroke(); }
+    if (!labels) { ctx.strokeStyle = t === 0 ? "#b8c2cc" : "#dde3e8"; ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(W, py); ctx.stroke(); }
     else label(ctx, String(t), 4, py + 4, 11, "left");
   }
   if (labels) {
     const dirTxt = ax.h === "x" ? (ax.hSign > 0 ? "x ->" : "<- x") : ax.hSign > 0 ? "z ->" : "<- z";
-    label(ctx, `${dirTxt}   ${ax.v === "y" ? "y up" : "z down"}`, size - 8, size - 22, 11, "right");
+    label(ctx, `${dirTxt}   ${ax.v === "y" ? "y up" : "z down"}`, W - 8, H - 22, 11, "right");
   }
   ctx.restore();
 }
@@ -388,9 +390,12 @@ async function run(p: Payload, job: Job): Promise<string> {
 
 /** 分层平面：每层单独剖切重建网格（剖面处的墙顶要补面），俯视并排，房间名标在房间中心 */
 async function plans(p: Payload, job: Job): Promise<string> {
-  const levels = (job.levels ?? []).slice(0, 4), P = job.panel ?? 800, head = 30;
-  const cols = levels.length <= 2 ? levels.length : 2, rows = Math.ceil(levels.length / cols);
-  const out = canvas(P * cols, P * rows + head), ctx = out.getContext("2d")!;
+  // 细长平面（长宽比 ≥ 2：船、飞艇、长廊）每层画成一条横幅、竖着叠；否则两列方格；最多 6 层
+  const f = job.clip ?? job.focus, ar = f ? Math.max(f.max[0] - f.min[0], f.max[2] - f.min[2]) / Math.max(1, Math.min(f.max[0] - f.min[0], f.max[2] - f.min[2])) : 1;
+  const strip = ar >= 2, aspect = strip ? Math.min(4, ar * 0.9) : 1;
+  const levels = (job.levels ?? []).slice(0, 6), P = strip ? Math.max(1200, job.panel ?? 800) : job.panel ?? 800, PH = Math.round(P / aspect), head = 30;
+  const cols = strip ? 1 : levels.length <= 2 ? levels.length : 2, rows = Math.ceil(levels.length / cols);
+  const out = canvas(P * cols, PH * rows + head), ctx = out.getContext("2d")!;
   ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, out.width, out.height);
   for (let i = 0; i < levels.length; i++) {
     const lv = levels[i], next = levels[i + 1]?.at ?? Infinity;
@@ -399,10 +404,10 @@ async function plans(p: Payload, job: Job): Promise<string> {
     const r = new Renderer(sb);
     r.focus = job.focus;
     const labels = (job.labels ?? []).filter(l => l.at[1] <= lv.at + 1 && l.at[1] > lv.at - 4 && l.at[1] < next);
-    const c = r.panel("top", P, { axis: "y", at: lv.at }, labels);
+    const c = r.panel("top", P, { axis: "y", at: lv.at }, labels, aspect);
     r.gl.dispose();
-    ctx.drawImage(c, (i % cols) * P, head + Math.floor(i / cols) * P);
-    if (lv.title) label(ctx, lv.title, (i % cols) * P + P - 10, head + Math.floor(i / cols) * P + 18, 14, "right");
+    ctx.drawImage(c, (i % cols) * P, head + Math.floor(i / cols) * PH);
+    if (lv.title) label(ctx, lv.title, (i % cols) * P + P - 10, head + Math.floor(i / cols) * PH + 18, 14, "right");
   }
   label(ctx, job.title ?? "", 10, 21, 15, "left");
   return out.toDataURL("image/jpeg", job.quality ?? 0.9);

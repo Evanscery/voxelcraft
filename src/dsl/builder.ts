@@ -209,6 +209,8 @@ export class Builder {
   }
 
   private captured: Set<number> | null = null;
+  /** 当前 capture 中已放的格（craft 回调里就是这台机器到目前为止的方块） */
+  capturing(): ReadonlySet<number> | null { return this.captured; }
   /** 执行 fn，返回 fn 放下（含清空）的所有格的世界键；嵌套时外层也收到 */
   capture<T>(fn: () => T): { cells: Set<number>; result: T } {
     const outer = this.captured, cells = new Set<number>();
