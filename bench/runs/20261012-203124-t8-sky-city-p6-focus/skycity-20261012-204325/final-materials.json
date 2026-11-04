@@ -1,0 +1,651 @@
+{
+ "origin": [
+  -105,
+  83,
+  -47
+ ],
+ "size": [
+  196,
+  137,
+  95
+ ],
+ "total": 129307,
+ "items": [
+  {
+   "id": "minecraft:dark_oak_planks",
+   "count": 38440
+  },
+  {
+   "id": "minecraft:white_wool",
+   "count": 20563
+  },
+  {
+   "id": "minecraft:brown_wool",
+   "count": 20187
+  },
+  {
+   "id": "minecraft:spruce_planks",
+   "count": 7306
+  },
+  {
+   "id": "minecraft:stripped_spruce_log",
+   "count": 4718
+  },
+  {
+   "id": "minecraft:stripped_dark_oak_log",
+   "count": 3677
+  },
+  {
+   "id": "minecraft:deepslate_tiles",
+   "count": 3324
+  },
+  {
+   "id": "minecraft:stone_bricks",
+   "count": 2961
+  },
+  {
+   "id": "minecraft:barrel",
+   "count": 1886
+  },
+  {
+   "id": "minecraft:waxed_cut_copper",
+   "count": 1531
+  },
+  {
+   "id": "minecraft:dark_oak_log",
+   "count": 1457
+  },
+  {
+   "id": "minecraft:dark_oak_fence",
+   "count": 1325
+  },
+  {
+   "id": "minecraft:brown_carpet",
+   "count": 1257
+  },
+  {
+   "id": "minecraft:deepslate_tile_stairs",
+   "count": 1128
+  },
+  {
+   "id": "minecraft:chain",
+   "count": 989
+  },
+  {
+   "id": "minecraft:glass_pane",
+   "count": 926
+  },
+  {
+   "id": "minecraft:bricks",
+   "count": 905
+  },
+  {
+   "id": "minecraft:dark_oak_stairs",
+   "count": 856
+  },
+  {
+   "id": "minecraft:spruce_stairs",
+   "count": 816
+  },
+  {
+   "id": "minecraft:orange_carpet",
+   "count": 680
+  },
+  {
+   "id": "minecraft:spruce_trapdoor",
+   "count": 669
+  },
+  {
+   "id": "minecraft:blackstone",
+   "count": 641
+  },
+  {
+   "id": "minecraft:polished_blackstone_bricks",
+   "count": 630
+  },
+  {
+   "id": "minecraft:dirt",
+   "count": 598
+  },
+  {
+   "id": "minecraft:grass_block",
+   "count": 598
+  },
+  {
+   "id": "minecraft:lantern",
+   "count": 586
+  },
+  {
+   "id": "minecraft:chest",
+   "count": 553
+  },
+  {
+   "id": "minecraft:polished_andesite",
+   "count": 530
+  },
+  {
+   "id": "minecraft:waxed_cut_copper_stairs",
+   "count": 502
+  },
+  {
+   "id": "minecraft:spruce_slab",
+   "count": 502
+  },
+  {
+   "id": "minecraft:cobblestone",
+   "count": 501
+  },
+  {
+   "id": "minecraft:waxed_copper_block",
+   "count": 414
+  },
+  {
+   "id": "minecraft:white_terracotta",
+   "count": 412
+  },
+  {
+   "id": "minecraft:smooth_stone",
+   "count": 385
+  },
+  {
+   "id": "minecraft:red_carpet",
+   "count": 333
+  },
+  {
+   "id": "minecraft:polished_deepslate",
+   "count": 299
+  },
+  {
+   "id": "minecraft:glass",
+   "count": 296
+  },
+  {
+   "id": "minecraft:lightning_rod",
+   "count": 288
+  },
+  {
+   "id": "minecraft:bookshelf",
+   "count": 283
+  },
+  {
+   "id": "minecraft:light_blue_stained_glass_pane",
+   "count": 279
+  },
+  {
+   "id": "minecraft:mossy_stone_bricks",
+   "count": 279
+  },
+  {
+   "id": "minecraft:copper_block",
+   "count": 277
+  },
+  {
+   "id": "minecraft:blackstone_slab",
+   "count": 262
+  },
+  {
+   "id": "minecraft:blackstone_stairs",
+   "count": 262
+  },
+  {
+   "id": "minecraft:painting",
+   "count": 235
+  },
+  {
+   "id": "minecraft:light_blue_stained_glass",
+   "count": 198
+  },
+  {
+   "id": "minecraft:item_frame",
+   "count": 197
+  },
+  {
+   "id": "minecraft:spruce_fence",
+   "count": 185
+  },
+  {
+   "id": "minecraft:polished_blackstone",
+   "count": 165
+  },
+  {
+   "id": "minecraft:water",
+   "count": 162
+  },
+  {
+   "id": "minecraft:mud_bricks",
+   "count": 146
+  },
+  {
+   "id": "minecraft:stone_brick_slab",
+   "count": 129
+  },
+  {
+   "id": "minecraft:cracked_stone_bricks",
+   "count": 123
+  },
+  {
+   "id": "minecraft:waxed_copper_grate",
+   "count": 112
+  },
+  {
+   "id": "minecraft:brick_slab",
+   "count": 103
+  },
+  {
+   "id": "minecraft:stone_brick_stairs",
+   "count": 98
+  },
+  {
+   "id": "minecraft:deepslate_tile_slab",
+   "count": 97
+  },
+  {
+   "id": "minecraft:red_terracotta",
+   "count": 84
+  },
+  {
+   "id": "minecraft:smooth_sandstone",
+   "count": 76
+  },
+  {
+   "id": "minecraft:gravel",
+   "count": 73
+  },
+  {
+   "id": "minecraft:mud_brick_stairs",
+   "count": 71
+  },
+  {
+   "id": "minecraft:dark_oak_slab",
+   "count": 67
+  },
+  {
+   "id": "minecraft:candle",
+   "count": 63
+  },
+  {
+   "id": "minecraft:blast_furnace",
+   "count": 59
+  },
+  {
+   "id": "minecraft:dark_oak_pressure_plate",
+   "count": 58
+  },
+  {
+   "id": "minecraft:iron_block",
+   "count": 56
+  },
+  {
+   "id": "minecraft:mud",
+   "count": 56
+  },
+  {
+   "id": "minecraft:stone_brick_wall",
+   "count": 56
+  },
+  {
+   "id": "minecraft:amethyst_block",
+   "count": 52
+  },
+  {
+   "id": "minecraft:polished_andesite_stairs",
+   "count": 50
+  },
+  {
+   "id": "minecraft:potted_dandelion",
+   "count": 48
+  },
+  {
+   "id": "minecraft:potted_poppy",
+   "count": 46
+  },
+  {
+   "id": "minecraft:vine",
+   "count": 45
+  },
+  {
+   "id": "minecraft:smooth_quartz_slab",
+   "count": 42
+  },
+  {
+   "id": "minecraft:polished_andesite_slab",
+   "count": 42
+  },
+  {
+   "id": "minecraft:cut_copper",
+   "count": 36
+  },
+  {
+   "id": "minecraft:potted_cornflower",
+   "count": 34
+  },
+  {
+   "id": "minecraft:potted_fern",
+   "count": 33
+  },
+  {
+   "id": "minecraft:potted_dead_bush",
+   "count": 31
+  },
+  {
+   "id": "minecraft:polished_blackstone_wall",
+   "count": 30
+  },
+  {
+   "id": "minecraft:white_concrete",
+   "count": 30
+  },
+  {
+   "id": "minecraft:clay",
+   "count": 29
+  },
+  {
+   "id": "minecraft:coarse_dirt",
+   "count": 26
+  },
+  {
+   "id": "minecraft:white_bed",
+   "count": 26
+  },
+  {
+   "id": "minecraft:polished_basalt",
+   "count": 25
+  },
+  {
+   "id": "minecraft:sand",
+   "count": 25
+  },
+  {
+   "id": "minecraft:coal_block",
+   "count": 22
+  },
+  {
+   "id": "minecraft:lime_wool",
+   "count": 22
+  },
+  {
+   "id": "minecraft:observer",
+   "count": 21
+  },
+  {
+   "id": "minecraft:potted_oxeye_daisy",
+   "count": 21
+  },
+  {
+   "id": "minecraft:crafting_table",
+   "count": 21
+  },
+  {
+   "id": "minecraft:chiseled_stone_bricks",
+   "count": 21
+  },
+  {
+   "id": "minecraft:short_grass",
+   "count": 20
+  },
+  {
+   "id": "minecraft:brewing_stand",
+   "count": 19
+  },
+  {
+   "id": "minecraft:spruce_door",
+   "count": 19
+  },
+  {
+   "id": "minecraft:white_carpet",
+   "count": 19
+  },
+  {
+   "id": "minecraft:hay_block",
+   "count": 18
+  },
+  {
+   "id": "minecraft:potted_red_tulip",
+   "count": 17
+  },
+  {
+   "id": "minecraft:campfire",
+   "count": 16
+  },
+  {
+   "id": "minecraft:oxidized_copper_grate",
+   "count": 16
+  },
+  {
+   "id": "minecraft:end_rod",
+   "count": 15
+  },
+  {
+   "id": "minecraft:furnace",
+   "count": 14
+  },
+  {
+   "id": "minecraft:cauldron",
+   "count": 14
+  },
+  {
+   "id": "minecraft:redstone_lamp",
+   "count": 14
+  },
+  {
+   "id": "minecraft:piston",
+   "count": 14
+  },
+  {
+   "id": "minecraft:yellow_wool",
+   "count": 14
+  },
+  {
+   "id": "minecraft:smithing_table",
+   "count": 14
+  },
+  {
+   "id": "minecraft:loom",
+   "count": 13
+  },
+  {
+   "id": "minecraft:red_bed",
+   "count": 13
+  },
+  {
+   "id": "minecraft:waxed_cut_copper_slab",
+   "count": 12
+  },
+  {
+   "id": "minecraft:potted_orange_tulip",
+   "count": 12
+  },
+  {
+   "id": "minecraft:copper_grate",
+   "count": 12
+  },
+  {
+   "id": "minecraft:fletching_table",
+   "count": 12
+  },
+  {
+   "id": "minecraft:pointed_dripstone",
+   "count": 12
+  },
+  {
+   "id": "minecraft:cyan_wool",
+   "count": 11
+  },
+  {
+   "id": "minecraft:sea_lantern",
+   "count": 9
+  },
+  {
+   "id": "minecraft:fern",
+   "count": 9
+  },
+  {
+   "id": "minecraft:purple_carpet",
+   "count": 8
+  },
+  {
+   "id": "minecraft:oxidized_cut_copper",
+   "count": 8
+  },
+  {
+   "id": "minecraft:red_wall_banner",
+   "count": 8
+  },
+  {
+   "id": "minecraft:red_wool",
+   "count": 8
+  },
+  {
+   "id": "minecraft:green_wool",
+   "count": 8
+  },
+  {
+   "id": "minecraft:mud_brick_slab",
+   "count": 8
+  },
+  {
+   "id": "minecraft:white_candle",
+   "count": 8
+  },
+  {
+   "id": "minecraft:water_cauldron",
+   "count": 7
+  },
+  {
+   "id": "minecraft:decorated_pot",
+   "count": 7
+  },
+  {
+   "id": "minecraft:stonecutter",
+   "count": 7
+  },
+  {
+   "id": "minecraft:grindstone",
+   "count": 7
+  },
+  {
+   "id": "minecraft:anvil",
+   "count": 7
+  },
+  {
+   "id": "minecraft:composter",
+   "count": 7
+  },
+  {
+   "id": "minecraft:oak_trapdoor",
+   "count": 6
+  },
+  {
+   "id": "minecraft:lily_pad",
+   "count": 6
+  },
+  {
+   "id": "minecraft:black_wall_banner",
+   "count": 6
+  },
+  {
+   "id": "minecraft:gold_block",
+   "count": 6
+  },
+  {
+   "id": "minecraft:lever",
+   "count": 6
+  },
+  {
+   "id": "minecraft:pumpkin",
+   "count": 5
+  },
+  {
+   "id": "minecraft:lily_of_the_valley",
+   "count": 5
+  },
+  {
+   "id": "minecraft:waxed_copper_bulb",
+   "count": 4
+  },
+  {
+   "id": "minecraft:melon",
+   "count": 4
+  },
+  {
+   "id": "minecraft:blue_stained_glass_pane",
+   "count": 4
+  },
+  {
+   "id": "minecraft:purple_stained_glass_pane",
+   "count": 4
+  },
+  {
+   "id": "minecraft:amethyst_cluster",
+   "count": 3
+  },
+  {
+   "id": "minecraft:potted_spruce_sapling",
+   "count": 3
+  },
+  {
+   "id": "minecraft:mossy_cobblestone",
+   "count": 3
+  },
+  {
+   "id": "minecraft:purple_wool",
+   "count": 3
+  },
+  {
+   "id": "minecraft:andesite",
+   "count": 3
+  },
+  {
+   "id": "minecraft:lectern",
+   "count": 3
+  },
+  {
+   "id": "minecraft:waxed_copper_door",
+   "count": 2
+  },
+  {
+   "id": "minecraft:flower_pot",
+   "count": 2
+  },
+  {
+   "id": "minecraft:smoker",
+   "count": 2
+  },
+  {
+   "id": "minecraft:azure_bluet",
+   "count": 2
+  },
+  {
+   "id": "minecraft:dark_oak_door",
+   "count": 2
+  },
+  {
+   "id": "minecraft:moss_block",
+   "count": 2
+  },
+  {
+   "id": "minecraft:flowering_azalea",
+   "count": 2
+  },
+  {
+   "id": "minecraft:enchanting_table",
+   "count": 1
+  },
+  {
+   "id": "minecraft:cartography_table",
+   "count": 1
+  },
+  {
+   "id": "minecraft:dark_oak_trapdoor",
+   "count": 1
+  },
+  {
+   "id": "minecraft:bell",
+   "count": 1
+  },
+  {
+   "id": "minecraft:blue_bed",
+   "count": 1
+  }
+ ]
+}

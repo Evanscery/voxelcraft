@@ -1,0 +1,136 @@
+{
+ "kind": "airship",
+ "name": "云港号",
+ "facing": "east",
+ "lengthM": 193,
+ "mass": {
+  "t": 1992,
+  "com": [
+   -1.8,
+   105.6,
+   -0.6
+  ],
+  "blocks": 120514,
+  "heaviest": [
+   "砖石 1122 t",
+   "木构/杂项 486.4 t",
+   "液体 167 t",
+   "金属 99.4 t"
+  ],
+  "grade": "light"
+ },
+ "power": {
+  "sources": [
+   "魔导核心 180 kW",
+   "尾机 90 kW",
+   "尾机 90 kW",
+   "舷机 90 kW",
+   "舷机 90 kW",
+   "舷机 90 kW",
+   "舷机 90 kW"
+  ],
+  "kW": 720,
+  "unpowered": 0,
+  "enduranceH": {
+   "steam": 72.2
+  }
+ },
+ "propulsion": {
+  "thrusters": 6,
+  "forwardKN": 52.2,
+  "lateralKN": 0,
+  "liftKgFromRotors": 0,
+  "vmaxKmh": 54,
+  "list": [
+   {
+    "at": [
+     -80,
+     92,
+     -8
+    ],
+    "facing": "east",
+    "kN": 8.7,
+    "kW": 90
+   },
+   {
+    "at": [
+     -80,
+     92,
+     8
+    ],
+    "facing": "east",
+    "kN": 8.7,
+    "kW": 90
+   },
+   {
+    "at": [
+     -34,
+     93,
+     -29
+    ],
+    "facing": "east",
+    "kN": 8.7,
+    "kW": 90
+   },
+   {
+    "at": [
+     -34,
+     93,
+     29
+    ],
+    "facing": "east",
+    "kN": 8.7,
+    "kW": 90
+   },
+   {
+    "at": [
+     25,
+     93,
+     -26
+    ],
+    "facing": "east",
+    "kN": 8.7,
+    "kW": 90
+   },
+   {
+    "at": [
+     25,
+     93,
+     26
+    ],
+    "facing": "east",
+    "kN": 8.7,
+    "kW": 90
+   }
+  ]
+ },
+ "lift": {
+  "gas": "arcane",
+  "volume": 389718,
+  "liftT": 2572.1,
+  "ratio": 1.3,
+  "spareT": 580.2
+ },
+ "balance": {
+  "cob": [
+   -7.7,
+   140,
+   0
+  ],
+  "com": [
+   -1.8,
+   105.6,
+   -0.6
+  ],
+  "pendulumM": 34.4,
+  "pitchDeg": 9.7,
+  "rollDeg": -1
+ },
+ "control": {
+  "verticalM2": 1996,
+  "horizontalM2": 1996,
+  "needM2": 534,
+  "finsAftM": 79.7,
+  "helmForwardM": 71.8
+ }
+}

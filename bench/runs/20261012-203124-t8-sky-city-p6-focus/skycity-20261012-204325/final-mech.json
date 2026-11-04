@@ -1,0 +1,124 @@
+{
+ "kind": "airship",
+ "name": "云海方舟",
+ "facing": "east",
+ "lengthM": 196,
+ "mass": {
+  "t": 2744.2,
+  "com": [
+   -6.4,
+   106,
+   -1.9
+  ],
+  "blocks": 128938,
+  "heaviest": [
+   "砖石 1576.2 t",
+   "木构/杂项 790.4 t",
+   "液体 162 t",
+   "金属 119.4 t"
+  ],
+  "grade": "light"
+ },
+ "power": {
+  "sources": [
+   "魔导核心 720 kW",
+   "steam 90 kW",
+   "steam 90 kW",
+   "steam 90 kW",
+   "steam 90 kW"
+  ],
+  "kW": 1080,
+  "unpowered": 0,
+  "enduranceH": {
+   "steam": 61.1
+  }
+ },
+ "propulsion": {
+  "thrusters": 5,
+  "forwardKN": 106.7,
+  "lateralKN": 0,
+  "liftKgFromRotors": 0,
+  "vmaxKmh": 64,
+  "list": [
+   {
+    "at": [
+     -92,
+     94,
+     0
+    ],
+    "facing": "east",
+    "kN": 55.2,
+    "kW": 720
+   },
+   {
+    "at": [
+     31,
+     102,
+     -37
+    ],
+    "facing": "east",
+    "kN": 12.9,
+    "kW": 90
+   },
+   {
+    "at": [
+     31,
+     102,
+     37
+    ],
+    "facing": "east",
+    "kN": 12.9,
+    "kW": 90
+   },
+   {
+    "at": [
+     -57,
+     102,
+     -38
+    ],
+    "facing": "east",
+    "kN": 12.9,
+    "kW": 90
+   },
+   {
+    "at": [
+     -57,
+     102,
+     38
+    ],
+    "facing": "east",
+    "kN": 12.9,
+    "kW": 90
+   }
+  ]
+ },
+ "lift": {
+  "gas": "arcane",
+  "volume": 498809,
+  "liftT": 3292.1,
+  "ratio": 1.2,
+  "spareT": 547.9
+ },
+ "balance": {
+  "cob": [
+   -6.6,
+   180,
+   -2
+  ],
+  "com": [
+   -6.4,
+   106,
+   -1.9
+  ],
+  "pendulumM": 74,
+  "pitchDeg": 0.2,
+  "rollDeg": 0.1
+ },
+ "control": {
+  "verticalM2": 924,
+  "horizontalM2": 924,
+  "needM2": 629,
+  "finsAftM": 81.4,
+  "helmForwardM": 71.4
+ }
+}
