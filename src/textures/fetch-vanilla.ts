@@ -1,7 +1,7 @@
 // 下载 Mojang 官方客户端 jar，提取方块贴图、blockstates、方块模型与 colormap 到本机缓存。
 // 仅供本地渲染，不入库、不分发。
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import yauzl from "yauzl";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -49,14 +49,37 @@ export async function fetchVanillaTextures(version = MC_VERSION): Promise<string
   if (hasVanillaTextures(version)) return dir;
   const root = assetsRoot(version);
   mkdirSync(root, { recursive: true });
-  const jar = await downloadJar("client", join(root, "client.jar"), version);
-  const unzip = (pattern: string, to: string) => execFileSync("unzip", ["-q", "-o", "-j", jar, pattern, "-d", to]);
-  unzip("assets/minecraft/textures/block/*", dir);
-  unzip("assets/minecraft/blockstates/*", blockstatesDir(version));
-  unzip("assets/minecraft/models/block/*", modelsDir(version));
-  unzip("assets/minecraft/textures/colormap/*", colormapDir(version));
+  // 本机已有客户端 jar 时（mod 拉起桥接会传 VOXELCRAFT_CLIENT_JAR）直接用，否则从 Mojang 下载
+  const local = process.env.VOXELCRAFT_CLIENT_JAR;
+  const jar = local && existsSync(local) ? local : await downloadJar("client", join(root, "client.jar"), version);
+  await extractFlat(jar, [
+    ["assets/minecraft/textures/block/", dir],
+    ["assets/minecraft/blockstates/", blockstatesDir(version)],
+    ["assets/minecraft/models/block/", modelsDir(version)],
+    ["assets/minecraft/textures/colormap/", colormapDir(version)],
+  ]);
   const names = readdirSync(blockstatesDir(version)).filter(f => f.endsWith(".json")).map(f => f.slice(0, -5)).sort();
   writeFileSync(blockNamesFile(version), names.join("\n") + "\n");
-  execFileSync("rm", ["-f", jar]);
+  if (jar !== local) rmSync(jar, { force: true });
   return dir;
+}
+
+/** 解压 jar 中若干目录（只取该目录下一层文件，去掉目录前缀）；纯 JS，Windows 上也能用 */
+function extractFlat(jar: string, dirs: [string, string][]): Promise<void> {
+  for (const [, to] of dirs) mkdirSync(to, { recursive: true });
+  return new Promise((res, rej) => yauzl.open(jar, { lazyEntries: true }, (err, zip) => {
+    if (err || !zip) return rej(err);
+    zip.on("entry", (e: yauzl.Entry) => {
+      const hit = dirs.find(([pre]) => e.fileName.startsWith(pre) && !e.fileName.slice(pre.length).includes("/") && e.fileName.length > pre.length);
+      if (!hit) return zip.readEntry();
+      zip.openReadStream(e, (er, st) => {
+        if (er || !st) return rej(er);
+        const parts: Buffer[] = [];
+        st.on("data", (d: Buffer) => parts.push(d));
+        st.on("end", () => { writeFileSync(join(hit[1], e.fileName.slice(hit[0].length)), Buffer.concat(parts)); zip.readEntry(); });
+      });
+    });
+    zip.on("end", () => res()); zip.on("error", rej);
+    zip.readEntry();
+  }));
 }

@@ -118,9 +118,10 @@ server.registerTool("voxel_start", {
     name: z.string().describe("简短英文名，如 chapel、tower"),
     prompt: z.string().describe("用户的建筑需求原文"),
     max_iterations: z.number().int().min(1).max(LIMITS.maxIter).optional().describe(`成功构建次数上限，默认且最大 ${LIMITS.maxIter}（初稿 + 一次修正）`),
+    base_script: z.string().optional().describe("修改已有设计时：把这份脚本复制到 script_path 作为起点（之后只用 Edit 改）"),
     site: z.string().optional().describe("场地：内置场地名（如 mountain-1）或游戏扫描文件路径（.scan.json.gz / .litematic / .schem / .nbt / .blueprint / 旧 .site.json.gz）。给定后每次构建都会先预载这块真实地形，建筑要融入其中"),
   },
-}, async ({ name, prompt, max_iterations, site }) => {
+}, async ({ name, prompt, max_iterations, site, base_script }) => {
   await ensureTextures();
   const ts = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
   const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32)}-${ts}`;
@@ -132,13 +133,19 @@ server.registerTool("voxel_start", {
   }
   const s: RunState = { id, name, prompt, created: Date.now(), maxIterations: max_iterations ?? LIMITS.defaultIter, iteration: 0, failures: 0, rendersThisIter: 0, stagnantStreak: 0, finished: false, history: [], site: sitePath };
   save(s);
+  if (base_script) {
+    if (!existsSync(base_script)) return fail(`找不到 base_script ${base_script}`);
+    copyFileSync(base_script, join(runDir(id), "build.js"));
+  }
   const content: any[] = [text({
     run_id: id, script_path: join(runDir(id), "build.js"),
     budget: { iterations: s.maxIterations, script_failures: LIMITS.maxFailures, extra_renders_per_iteration: LIMITS.rendersPerIter, wall_minutes: LIMITS.wallMinutes },
     flow: s.maxIterations >= 2
       ? `固定流程：第 1 次 voxel_build 是完整的初稿（一次写全所有构件，不要留到以后补）${CRITIQUE_ON ? "，服务端会自动请独立评论员看图并把意见附在结果里" : ""}；第 2 次 voxel_build 按意见与 issues 修正（只用 Edit 改需要动的段落，不要用 Write 整份重写）；然后 voxel_finish。没有第 3 次。`
       : "只有 1 次构建：一次写全，构建后直接 voxel_finish。",
-    next: sitePath
+    next: base_script
+      ? "script_path 里已经是要修改的那份脚本：先 Read 它，只用 Edit 改修改意见涉及的段落（不要 Write 重写），再 voxel_build。"
+      : sitePath
       ? "已加载场地（见下方摘要与高程图）：先选址（看坡向、平缓区、树木、水体），再用 Write 写脚本到 script_path 并 voxel_build。场地方块已预载为地形，脚本里用 siteY(x,z)/slopeAt(x,z) 查询原地形，用 b.grade/excavate/embank/clearVegetation/retainingWall 做场地处理。"
       : "用 Write 把建筑脚本写到 script_path，再调用 voxel_build({run_id, script_path})。之后每轮用 Edit 修改该文件再构建。",
   })];

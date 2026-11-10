@@ -40,6 +40,14 @@ async function getBrowser(): Promise<Browser> {
   return browser;
 }
 
+/** doctor：真正启动一次无头浏览器（headless shell 与完整 chromium 路径不同，只查路径会误报） */
+export async function probeBrowser(): Promise<string> {
+  const b = await getBrowser();
+  const v = b.version();
+  await closeBrowser();
+  return v;
+}
+
 export async function closeBrowser() { await browser?.close().catch(() => {}); browser = null; }
 
 /** 把模型 + 图集打包成页面需要的 payload（viewer 也复用） */

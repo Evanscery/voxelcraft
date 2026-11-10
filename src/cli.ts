@@ -70,6 +70,43 @@ if (cmd === "build") {
   await closeBrowser();
 } else if (cmd === "textures") {
   console.log(await fetchVanillaTextures());
+} else if (cmd === "serve") {
+  // 游戏 mod 拉起的本机桥接：node dist/cli.js serve [--port N] [--root dir] [--token T]（token 也可用 VOXELCRAFT_TOKEN）
+  //   stdout 打一行 "READY port=<N>"；stdin 关闭（mod 进程退出）时自动退出
+  const { serve } = await import("./bridge/serve.js");
+  const { hasVanillaTextures } = await import("./textures/fetch-vanilla.js");
+  const { dirname, join, resolve } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const args = process.argv.slice(3), flag = (n: string) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : undefined; };
+  const token = flag("token") ?? process.env.VOXELCRAFT_TOKEN;
+  if (!token) { console.error("需要 --token 或 VOXELCRAFT_TOKEN"); process.exit(2); }
+  const pluginDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const root = resolve(flag("root") ?? join(process.cwd(), "voxelcraft-jobs"));
+  const { queue, port } = await serve({ token, port: Number(flag("port") ?? 0), root, pluginDir, maxTurns: Number(flag("max-turns") ?? 60), timeoutMin: Number(flag("timeout-min") ?? 45) },
+    () => ({ textures: hasVanillaTextures() }));
+  console.log(`READY port=${port}`);
+  // 贴图第一次用时才下载（约 30 MB）；预先在后台拉好，第一个任务就不用等
+  if (!hasVanillaTextures()) fetchVanillaTextures().catch(e => console.error(`贴图下载失败：${e.message}`));
+  const quit = () => { queue.shutdown(); process.exit(0); };
+  process.stdin.on("end", quit); process.stdin.on("close", quit); process.stdin.resume();
+  process.on("SIGTERM", quit); process.on("SIGINT", quit);
+} else if (cmd === "doctor") {
+  // 桥接自检：node、claude 登录（订阅）、贴图、无头浏览器
+  const { execFileSync } = await import("node:child_process");
+  const { hasVanillaTextures } = await import("./textures/fetch-vanilla.js");
+  const { existsSync } = await import("node:fs");
+  const checks: [string, boolean, string][] = [];
+  checks.push(["node ≥ 20", Number(process.versions.node.split(".")[0]) >= 20, process.versions.node]);
+  try {
+    const j = JSON.parse(execFileSync(process.env.VOXELCRAFT_CLAUDE ?? "claude", ["auth", "status"], { encoding: "utf8", shell: process.platform === "win32" }));
+    checks.push(["claude 已登录", !!j.loggedIn, `${j.authMethod ?? "?"}${j.authMethod === "claude.ai" ? "（订阅）" : ""}`]);
+  } catch (e: any) { checks.push(["claude 已登录", false, `找不到 claude 或未登录：${e.message.split("\n")[0]}`]); }
+  if (process.env.ANTHROPIC_API_KEY) checks.push(["未设 ANTHROPIC_API_KEY", true, "环境里有 API key；桥接会在子进程里去掉它，强制走订阅"]);
+  checks.push(["原版贴图", hasVanillaTextures(), hasVanillaTextures() ? "已缓存" : "首次渲染时自动下载"]);
+  try { const { probeBrowser } = await import("./render/headless.js"); checks.push(["无头浏览器", true, await probeBrowser()]); }
+  catch (e: any) { checks.push(["无头浏览器", false, `${e.message.split("\n")[0]}（npx playwright-core install chromium-headless-shell）`]); }
+  for (const [n, ok, d] of checks) console.log(`${ok ? "✓" : "✗"} ${n}  ${d}`);
+  process.exit(checks.every(c => c[1] || c[0] === "原版贴图") ? 0 : 1);
 } else {
   console.log("usage: cli.js build|render|textures ...");
 }

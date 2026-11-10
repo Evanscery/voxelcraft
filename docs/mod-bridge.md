@@ -1,79 +1,72 @@
-# Mod 对接（选型：NeoForge 1.21.1）
+# Mod 对接（NeoForge 1.21.1，已实现）
 
-目标形态：游戏内一个 mod 负责**扫描地形**和**用机器建造**，VoxelCraft 负责中间的设计（builder 写 DSL 脚本 → 检查 → 渲染 → 导出）。本仓库只固定两端的接口和 mod 的实现要点，mod 本身尚未编写。
+游戏内 mod（`mod/`，mod id `voxelcraft`）负责**扫描地形、预览/编辑蓝图、用机器建造**；中间的设计由本仓库的 builder（claude 写 DSL → 检查 → 渲染 → 导出）完成。两者通过同机的 **Node 桥接**连接。玩家使用说明见 [mod-guide.md](mod-guide.md)。
 
 ```
-[mod: /voxelcraft scan] --scan@1--> [VoxelCraft: voxel_start(site) … voxel_finish] --.nbt + 材料清单 (+ 机械报告)--> [mod: 建造机器 / Create 蓝图炮]
+[客户端] 规划杖选区 · 设计界面 · 蓝图虚影/工具 · 材料清单 · 建造机 GUI
+   ⇅ CustomPacketPayload（net/Payloads.java）
+[服务端 mod] ScanTask(分 tick) → scan@1 ─┐        BlueprintStore(<world>/voxelcraft/blueprints)
+   BridgeManager ── HTTP 127.0.0.1 + Bearer token ──┤
+[桥接 node dist/cli.js serve] JobQueue(FIFO 串行) → claude -p（订阅登录）→ MCP voxel_start … voxel_finish
+   → final.nbt + final-materials.json + 预览图 → mod 导入为蓝图
 ```
 
 ## 选型
 
-| 项 | 取值 | 理由 |
+| 项 | 取值 |
+|---|---|
+| 加载器 / MC | NeoForge 21.1.x / Minecraft 1.21.1（DataVersion 3955） |
+| 构建 | ModDevGradle 2，Java 21（`.tools/jdk-21`），`disableRecompilation=true`（低内存机器不反编译 MC） |
+| 依赖 | 纯原版风格，无 Create 等前置；builder 只用原版方块 |
+| 元数据 | `neoforge.mods.toml` 只写 mod 名和描述，不写个人署名 |
+
+## 桥接（`src/bridge/`）
+
+- **启动**：mod 在服务器启动时执行 `node <bridgeDir>/dist/cli.js serve --root <gameDir>/voxelcraft/jobs --max-turns N --timeout-min M`。
+  - 环境变量：`VOXELCRAFT_TOKEN`（随机 token）、`VOXELCRAFT_CLAUDE`（可选，claude 路径）、`VOXELCRAFT_CLIENT_JAR`（客户端带贴图的 jar，有则不下载贴图）；**删除 `ANTHROPIC_API_KEY`**，强制走订阅登录。
+  - 桥接打印 `READY port=N` 后可用；stdin 关闭（游戏退出）即退出。异常退出时 mod 最多自动重启 3 次。
+- **HTTP**（只监听 127.0.0.1，所有请求带 `Authorization: Bearer <token>`，否则 401）：
+
+| 方法 | 路径 | 说明 |
 |---|---|---|
-| 加载器 | **NeoForge**（1.21.1，21.1.x） | 1.21.1 上 Create 6、MineColonies 等主流整合包模组都以它为主；事件总线和注册 API 稳定 |
-| Minecraft | 1.21.1，DataVersion 3955 | 与扫描格式、导出蓝图（`MinecraftDataVersion`）、渲染贴图一致 |
-| 构建 | Gradle + ModDevGradle（`net.neoforged.moddev`），Java 21 | NeoForge 官方 MDK 模板 |
-| mod id | `voxelcraft` | 元数据（`neoforge.mods.toml`）只写 mod 名和描述，不写个人署名 |
+| GET | `/health` | `{ok, claude:{loggedIn, authMethod}, …}`（`claude auth status`，有缓存） |
+| POST | `/jobs` | `{kind:"design", scan, prompt, owner}` 或 `{kind:"revise", parent, prompt, owner}` → job |
+| GET | `/jobs`、`/jobs/:id` | 状态 `queued/running/done/failed/cancelled`、phase（当前 `voxel_*` 工具）、轮次、评审文字、预览图路径、结果路径 |
+| DELETE | `/jobs/:id` | 取消（杀掉 claude 进程） |
 
-开发环境：JDK 21（Temurin）已装在项目的 `.tools/jdk-21/`（不用 sudo，见 `.tools/INSTALLED.md`）。用 MDK 自带的 Gradle wrapper 构建：`JAVA_HOME=$PWD/.tools/jdk-21 ./gradlew build`。
+- **任务**：FIFO，一次只跑一个（订阅有速率限制）。每个任务在自己的 job 目录里执行 `claude -p`（提示经 stdin 传入）：`--plugin-dir <bridgeDir> --max-turns N --permission-mode acceptEdits --output-format stream-json --verbose --allowedTools Read Skill ToolSearch mcp__plugin_voxelcraft_voxelcraft`。不给 Bash；编辑权限只限 job 目录。
+  - design：`voxel_start(site=<scan 文件>)` → 两轮 build（自动评审）→ `voxel_finish`。
+  - revise：`voxel_start(base_script=<父任务最后的脚本>, max_iterations=1)`，只 Edit 修改 → build 1 轮 → finish。
+- **结果**：`final.nbt`（结构 diff）、`final-materials.json`（`origin` = nbt (0,0,0) 的世界坐标）、预览 JPG。mod 轮询到 done 后导入 `BlueprintStore`，聊天栏给出 `/voxelcraft take <id>` 链接。
+- **安装**：`scripts/install-bridge.sh <gameDir>` / `scripts/install-bridge.ps1 -GameDir <dir>` 把 `dist/ skills/ commands/ .claude-plugin/ .mcp.json` 和 `playwright-core` + headless shell 装到 `<gameDir>/voxelcraft/bridge/`。自检：`node dist/cli.js doctor`。
 
-## 入口：mod 输出 scan@1
+## 扫描：mod 输出 scan@1
 
-格式见 [scan-format.md](scan-format.md)。命令 `/voxelcraft scan <from> <to> [name]`（`RegisterCommandsEvent` 注册，权限等级 2），在服务端线程里逐格读取。每个字段对应的 1.21.1 API：
+格式见 [scan-format.md](scan-format.md)。实现 `mod/.../scan/ScanTask.java`（每 tick 读 `limits.scanPerTick` 格，只读已加载区块）+ `ScanEncoder.java`：
 
-| scan@1 字段 | API |
+| scan@1 字段 | 取值 |
 |---|---|
-| `palette[].state` | `BlockStateParser.serialize(state)`，输出 `ns:id[k=v,…]`，属性要按键名排序 |
-| `palette[].tags` | `state.getTags().map(t -> t.location().toString())` |
-| `palette[].color` | `state.getMapColor(level, pos).col`，格式化成 `#rrggbb` |
-| `palette[].fluid` | `state.getFluidState()` 非空时取 `BuiltInRegistries.FLUID.getKey(fs.getType())` |
-| `blockEntities[].nbt` | `level.getBlockEntity(pos).saveWithFullMetadata(level.registryAccess())`，按需 |
-| `meta.dataVersion` | `SharedConstants.getCurrentVersion().getDataVersion().getVersion()` |
-| `meta.loader` / `meta.mods` | `"neoforge"`；`ModList.get().getMods()` → `getModId()` / `getVersion()` |
-| `meta.dimension` | `level.dimension().location()` |
-| `meta.origin` / `size` | 扫描框最小角的世界坐标、框尺寸 |
-| `meta.scanner` | `{id:"voxelcraft", version:<mod 版本>}` |
+| `palette[].state` | `ns:id[k=v,…]`，属性按键名排序（`ScanTask.stateString`） |
+| `palette[].tags` / `color` | 非原版方块附带方块 tags 与 MapColor `#rrggbb`，供 builder 归类 |
+| `palette[].fluid` | 流体方块的流体 id |
+| `meta` | `name, mc, dataVersion, loader:"neoforge", mods[], dimension, origin, size, scanner, scannedAt` |
 
-其他要点：
-- **编码**：体素按 `yzx` 顺序做 `rle-varint` 编码；整体 gzip 后写到 `<gameDir>/voxelcraft/scans/<name>.scan.json.gz`（游戏目录取 `FMLPaths.GAMEDIR`）。
-- **读取范围**：只读已加载的区块。范围大时按区块分批读，每 tick 读一部分，避免卡服。
-- **使用**：把文件交给 `voxel_start({site:"<路径>"})`，或放进 `bench/sites/`。
+文件写到 `<gameDir>/voxelcraft/scans/<name>-<时间>.scan.json.gz`。首次扫描还写出 `<gameDir>/voxelcraft/blocks.json`（全部已注册方块 + 颜色），这是以后放开模组方块的接口。Java 单测写出的 `test/fixtures/mod-scan.scan.json.gz` 由 `test/modscan.test.ts` 用 Node 读取器解码，保证两端一致。
 
-不写 mod 也能产出 scan@1：可以用 Litematica 存区域、WorldEdit `//schem save`，或直接读存档（见 scan-format.md「产出途径」）。
+## 蓝图与建造（mod 侧）
 
-## 出口：mod 读取导出结果
+- **存储**：`<world>/voxelcraft/blueprints/<id>.nbt|.json|.jpg`，物品上只存 `Placement{id, anchor, rotation, mirror}`（data component）。客户端按 id 请求，服务端分块（512 KB）下发 gzip NBT。材料替换后 revision+1，广播 `BlueprintChanged`。
+- **导出是相对扫描的 diff**：air 条目 = 挖掉；未列出的格不动。
+- **建造顺序**（`build/BuildOrder.java`）：先挖空（自上而下）→ 按 y 升序，同层整块先于依附方块 → 液体最后。
+- **生存模式的物品需求**（`build/ItemRequirement.java`，同 Litematica/Create 规则）：双格方块只计下半；双层台阶计 2；蜡烛/海泡菜/雪层/海龟蛋/花簇按数量；耕地和土径计泥土；水/岩浆源计桶（空桶退回）；火、传送门、活塞头、基岩、刷怪笼等不建；容器内容不复制。实体（船、画、展示框、盔甲架）按拾取物品计。
+- **建造机**（`block/BuilderBlockEntity.java`）：蓝图槽 + 27 格缓存 + 关联容器（任何提供 `Capabilities.ItemHandler.BLOCK` 的方块，半径 `limits.linkRadius`）。每 `limits.builderInterval` tick 处理一格：挖掉的方块掉落进缓存；不拆容器和不可破坏方块（计为“无法处理”）；只在已加载区块施工。缺料时“跳过并下一轮重试”或“原地等待”。红石信号使其暂停；比较器输出进度。
+- **即时放置**（创造/OP）：`InstantPlace`，每 tick `limits.instantPerTick` 格，记录原状态，`/voxelcraft undo` 撤销（每人 3 层）。
 
-`voxel_finish` 在 run 目录写出以下文件（实现在 `src/blueprint/`，CLI：`node dist/cli.js export <runDir> <outDir>`）：
+## 命令
 
-| 文件 | 用途 |
-|---|---|
-| `final.nbt` | 原版结构（`StructureTemplate`）格式。**mod 建造的首选输入**，Create 蓝图炮也直接吃它。未改动的格省略，不会覆盖原地形 |
-| `final.litematic` | Litematica 投影 / 打印 |
-| `final.schem` | WorldEdit / FAWE / Axiom 粘贴（Sponge v3） |
-| `final.blueprint` | Structurize / MineColonies |
-| `final-materials.json` | 材料清单 `{origin, size, total, items:[{id, count}]}`。建造机器按它向箱子或物流网络请求材料 |
-| `final-mech.json` | 声明了 `craft` 的作品才有：机械分析报告（质量与重心、浮力、动力、推进、配平、操纵面）。mod 可以拿它对照游戏内的物理载具组件 |
+`/voxelcraft scan <from> <to> [name]` · `design <from> <to> <需求…>` · `revise <job> <意见…>` · `jobs` · `cancel <job>` · `take <blueprint>` · `blueprints` · `import <file>`（OP；相对路径在 `<gameDir>/voxelcraft/import/`）· `place <blueprint> [pos]`（OP）· `undo` · `bridge status|restart`（OP）。
 
-mod 侧建造命令 `/voxelcraft build <file> [x y z]`：
-1. **读取**：`NbtIo.readCompressed` 读入 `final.nbt`。
-2. **加载**：`StructureTemplate#load(level.holderLookup(Registries.BLOCK), tag)`。
-3. **放置**：
-   - 一次放完：`placeInWorld(level, pos, pos, new StructurePlaceSettings(), random, Block.UPDATE_CLIENTS)`。
-   - 机器逐块放：按下面「建造顺序」排成队列，每 tick 放 N 块，每块先从相邻容器扣材料。
-4. **原点**：缺省放回 `final-materials.json` 的 `origin`，即原位还原到扫描处。
-
-约定：
-- **导出是相对扫描的 diff**：包含建筑放置的方块，以及被建筑挖掉的原地形格（写成 `minecraft:air`）。
-  - `.nbt` 省略未改动的格。
-  - `.blueprint` 把未改动的格写成 `structure_void`。
-  - `.litematic` / `.schem` 是稠密格式，未改动的格按空气写出，粘贴时应选「不粘贴空气」。
-- **建造顺序**：
-  - 按 y 升序逐层放。
-  - 同一层先放整块，再放依附类方块：火把、门、楼梯、半砖、活板门、含水方块。
-  - 液体最后放，挖空的 `air` 格最先处理。
-  - 这样不会掉落，液体也不会外流。
-- **方块**：builder 只用原版方块。地形中的模组方块原样透传，`required_mods` / `RequiredMods` 由调色板的命名空间自动汇总。
-- **实体**（船、画、物品展示框、盔甲架）写进各格式的实体列表。画的 `variant`、展示框的 `Item` 和 `Facing` 都在 NBT 里。
+设计、修改需要权限等级 `permissions.level`（默认 2；单人存档主人总可以）。
 
 ## 嵌入：在 mod 里直接跑 DSL（远期）
 
@@ -91,4 +84,4 @@ mod 侧建造命令 `/voxelcraft build <file> [x y z]`：
 预留：
 - Axiom `.bp`。
 - Building Gadgets 2 模板。
-- mod 直连的网络协议：mod 通过本地 HTTP 或 WebSocket 把 scan@1 推给 MCP server，再取回 `.nbt`。它同样产出、消费 scan@1 与导出 diff。
+- 远程桥接：现在桥接只监听 127.0.0.1、与游戏同机；跨机器需要加 TLS 与鉴权后再开放。
