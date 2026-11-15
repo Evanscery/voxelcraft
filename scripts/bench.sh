@@ -3,8 +3,8 @@
 #   scripts/bench.sh <任务 id> [标签]        任务见 bench/tasks/
 #   环境变量（请串行跑任务）：
 #     流程固定两轮：初稿 → 自动评论 → 修正 → finish。CRITIQUE=0 关闭第 1 轮后的自动评论
-#     JUDGES=n 评委人数（默认 2，严控成本）；MAXI=1|2 迭代上限（默认 2）；SKIP_BUILD=1 不重新构建 dist
-#     MODEL / JUDGE_MODEL：builder / 评委模型（默认不传，用 claude 默认模型，保持与历史可比）
+#     JUDGES=n 评委人数（默认 2，严控成本）；MAXI=1|2|3 迭代上限（默认 2；3 = 两轮评审）；SKIP_BUILD=1 不重新构建 dist
+#     MODEL / JUDGE_MODEL：builder / 评委模型（默认不传，用 claude 默认模型，保持与历史可比）；EFFORT：builder 的 --effort（low…max）
 #   stdout 只有几行进度和最后一行 SCORE，完整数据在 <运行目录>/summary.json
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,8 +14,10 @@ T="$ROOT/bench/tasks/$TASK"
 [ -f "$T/task.json" ] || { echo "没有任务 $TASK"; exit 1; }
 field() { node -e 'const t=require(process.argv[1]); const v=t[process.argv[2]]; console.log(v===undefined?"":v)' "$T/task.json" "$1"; }
 NAME=$(field name); SITE=$(field site); MAXI=${MAXI:-2}
-# 大任务可在 task.json 里放宽 builder 的时限与轮数（timeoutMin 默认 45，maxTurns 默认 60）
+# 大任务可在 task.json 里放宽 builder 的时限与轮数（timeoutMin 默认 45，maxTurns 默认 60，wallMinutes 默认 30）
 TMIN=$(field timeoutMin); TMIN=${TMIN:-45}; TURNS=$(field maxTurns); TURNS=${TURNS:-60}
+# wallMinutes：服务端墙钟上限（默认 30），多轮评审的大任务需要放宽
+WALL=$(field wallMinutes); WALL=${WALL:-30}
 OUT="$ROOT/bench/runs/$(date +%Y%m%d-%H%M%S)-$TASK-$TAG"
 mkdir -p "$OUT/work"
 [ "${SKIP_BUILD:-0}" = 1 ] || node "$ROOT/scripts/build.mjs" > /dev/null
@@ -25,7 +27,7 @@ PROMPT="使用 voxel-build skill 完成下面的建筑需求。调用 voxel_star
 $(cat "$T/prompt.md")"
 
 echo "▶ builder [$TASK] → $OUT"
-( cd "$OUT/work" && VOXELCRAFT_RUNS="$OUT" VOXELCRAFT_CRITIQUE="${CRITIQUE:-1}" timeout "${TMIN}m" claude -p "$PROMPT" ${MODEL:+--model "$MODEL"} --plugin-dir "$ROOT" --max-turns "$TURNS" \
+( cd "$OUT/work" && VOXELCRAFT_RUNS="$OUT" VOXELCRAFT_CRITIQUE="${CRITIQUE:-1}" VOXELCRAFT_MAX_ITER="$MAXI" VOXELCRAFT_WALL_MINUTES="$WALL" timeout "${TMIN}m" claude -p "$PROMPT" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} --plugin-dir "$ROOT" --max-turns "$TURNS" \
     --dangerously-skip-permissions --output-format stream-json --verbose > "$OUT/transcript.jsonl" 2> "$OUT/builder.err" ) \
   || echo "⚠ builder 退出码 $?"
 

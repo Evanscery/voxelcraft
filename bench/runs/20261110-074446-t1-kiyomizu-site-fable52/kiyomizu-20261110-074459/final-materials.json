@@ -1,0 +1,179 @@
+{
+ "origin": [
+  -675,
+  88,
+  988
+ ],
+ "size": [
+  94,
+  58,
+  68
+ ],
+ "total": 19545,
+ "items": [
+  {
+   "id": "minecraft:stripped_spruce_log",
+   "count": 5262
+  },
+  {
+   "id": "minecraft:blackstone",
+   "count": 3194
+  },
+  {
+   "id": "minecraft:spruce_planks",
+   "count": 2165
+  },
+  {
+   "id": "minecraft:blackstone_stairs",
+   "count": 1208
+  },
+  {
+   "id": "minecraft:oak_leaves",
+   "count": 1115
+  },
+  {
+   "id": "minecraft:blackstone_slab",
+   "count": 908
+  },
+  {
+   "id": "minecraft:white_concrete",
+   "count": 823
+  },
+  {
+   "id": "minecraft:stripped_dark_oak_log",
+   "count": 784
+  },
+  {
+   "id": "minecraft:nether_wart_block",
+   "count": 732
+  },
+  {
+   "id": "minecraft:spruce_slab",
+   "count": 630
+  },
+  {
+   "id": "minecraft:stone",
+   "count": 571
+  },
+  {
+   "id": "minecraft:red_terracotta",
+   "count": 536
+  },
+  {
+   "id": "minecraft:stone_bricks",
+   "count": 221
+  },
+  {
+   "id": "minecraft:short_grass",
+   "count": 197
+  },
+  {
+   "id": "minecraft:spruce_fence",
+   "count": 191
+  },
+  {
+   "id": "minecraft:chain",
+   "count": 173
+  },
+  {
+   "id": "minecraft:mossy_stone_bricks",
+   "count": 142
+  },
+  {
+   "id": "minecraft:oak_log",
+   "count": 122
+  },
+  {
+   "id": "minecraft:oak_trapdoor",
+   "count": 86
+  },
+  {
+   "id": "minecraft:cobblestone",
+   "count": 83
+  },
+  {
+   "id": "minecraft:tall_grass",
+   "count": 78
+  },
+  {
+   "id": "minecraft:fern",
+   "count": 71
+  },
+  {
+   "id": "minecraft:dark_oak_planks",
+   "count": 68
+  },
+  {
+   "id": "minecraft:spruce_stairs",
+   "count": 40
+  },
+  {
+   "id": "minecraft:mossy_cobblestone",
+   "count": 34
+  },
+  {
+   "id": "minecraft:lantern",
+   "count": 21
+  },
+  {
+   "id": "minecraft:red_carpet",
+   "count": 15
+  },
+  {
+   "id": "minecraft:item_frame",
+   "count": 14
+  },
+  {
+   "id": "minecraft:poppy",
+   "count": 11
+  },
+  {
+   "id": "minecraft:white_wall_banner",
+   "count": 10
+  },
+  {
+   "id": "minecraft:dandelion",
+   "count": 9
+  },
+  {
+   "id": "minecraft:oxeye_daisy",
+   "count": 7
+  },
+  {
+   "id": "minecraft:candle",
+   "count": 7
+  },
+  {
+   "id": "minecraft:azure_bluet",
+   "count": 4
+  },
+  {
+   "id": "minecraft:spruce_door",
+   "count": 4
+  },
+  {
+   "id": "minecraft:potted_cherry_sapling",
+   "count": 3
+  },
+  {
+   "id": "minecraft:cobblestone_wall",
+   "count": 2
+  },
+  {
+   "id": "minecraft:potted_azalea_bush",
+   "count": 1
+  },
+  {
+   "id": "minecraft:gold_block",
+   "count": 1
+  },
+  {
+   "id": "minecraft:dark_oak_slab",
+   "count": 1
+  },
+  {
+   "id": "minecraft:potted_fern",
+   "count": 1
+  }
+ ]
+}

@@ -1,0 +1,18 @@
+{
+ "task": "t9-mega-airship",
+ "title": "T9 超巨型蒸汽朋克 × 魔法朋克飞艇（天空，无场地；巨型载具 + 风格融合 + 多层分舱 + 机械可信）",
+ "tag": "fable52-xhigh",
+ "dir": "bench/runs/20261110-104503-t9-mega-airship-fable52-xhigh",
+ "judge": null,
+ "auto": null,
+ "site": null,
+ "tools": {
+  "voxel_start": 1
+ },
+ "session": {
+  "turns": 11,
+  "cost_usd": 8.8488358,
+  "minutes": 35.8,
+  "stop": "success"
+ }
+}

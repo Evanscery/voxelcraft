@@ -7,6 +7,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawn } from "node:child_process";
+import { flowText } from "./flow.js";
 import { z } from "zod";
 import { VoxelWorld, type ModelData } from "./core/world.js";
 import { hasVanillaTextures, fetchVanillaTextures } from "./textures/fetch-vanilla.js";
@@ -22,7 +23,8 @@ const PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const RUNS = resolve(process.env.VOXELCRAFT_RUNS ?? join(process.cwd(), "voxel-runs"));
 // 固定两轮：第 1 轮构建 → 自动评论 → 第 2 轮修正 → finish。后续轮次收益小但耗费大，不再允许更多迭代
-const LIMITS = { defaultIter: 2, maxIter: 2, maxFailures: 4, rendersPerIter: 2, wallMinutes: Number(process.env.VOXELCRAFT_WALL_MINUTES ?? 30) };
+// 默认固定两轮（初稿 → 评审 → 修正）；VOXELCRAFT_MAX_ITER=3 时允许多一轮评审 + 修正
+const LIMITS = { defaultIter: 2, maxIter: Math.min(3, Math.max(2, Number(process.env.VOXELCRAFT_MAX_ITER) || 2)), maxFailures: 4, rendersPerIter: 2, wallMinutes: Number(process.env.VOXELCRAFT_WALL_MINUTES ?? 30) };
 const CRITIQUE_ON = process.env.VOXELCRAFT_CRITIQUE !== "0";
 
 interface IterRec { iter: number; blocks: number; issues: number; changed: number; ratio: number }
@@ -117,7 +119,7 @@ server.registerTool("voxel_start", {
   inputSchema: {
     name: z.string().describe("简短英文名，如 chapel、tower"),
     prompt: z.string().describe("用户的建筑需求原文"),
-    max_iterations: z.number().int().min(1).max(LIMITS.maxIter).optional().describe(`成功构建次数上限，默认且最大 ${LIMITS.maxIter}（初稿 + 一次修正）`),
+    max_iterations: z.number().int().min(1).max(LIMITS.maxIter).optional().describe(`成功构建次数上限，默认 ${LIMITS.defaultIter}（初稿 + 一次修正），最大 ${LIMITS.maxIter}`),
     base_script: z.string().optional().describe("修改已有设计时：把这份脚本复制到 script_path 作为起点（之后只用 Edit 改）"),
     site: z.string().optional().describe("场地：内置场地名（如 mountain-1）或游戏扫描文件路径（.scan.json.gz / .litematic / .schem / .nbt / .blueprint / 旧 .site.json.gz）。给定后每次构建都会先预载这块真实地形，建筑要融入其中"),
   },
@@ -141,7 +143,7 @@ server.registerTool("voxel_start", {
     run_id: id, script_path: join(runDir(id), "build.js"),
     budget: { iterations: s.maxIterations, script_failures: LIMITS.maxFailures, extra_renders_per_iteration: LIMITS.rendersPerIter, wall_minutes: LIMITS.wallMinutes },
     flow: s.maxIterations >= 2
-      ? `固定流程：第 1 次 voxel_build 是完整的初稿（一次写全所有构件，不要留到以后补）${CRITIQUE_ON ? "，服务端会自动请独立评论员看图并把意见附在结果里" : ""}；第 2 次 voxel_build 按意见与 issues 修正（只用 Edit 改需要动的段落，不要用 Write 整份重写）；然后 voxel_finish。没有第 3 次。`
+      ? flowText(s.maxIterations, CRITIQUE_ON)
       : "只有 1 次构建：一次写全，构建后直接 voxel_finish。",
     next: base_script
       ? "script_path 里已经是要修改的那份脚本：先 Read 它，只用 Edit 改修改意见涉及的段落（不要 Write 重写），再 voxel_build。"
@@ -226,7 +228,7 @@ server.registerTool("voxel_build", {
     ...(stagnant ? { stagnant: true } : {}),
     next: stagnant ? "几乎没有变化且问题未减少：立即调用 voxel_finish。"
       : remaining === 0 ? "构建预算已用完：立即调用 voxel_finish，不要再构建。"
-      : `还剩 ${remaining} 次构建（最后一次）。对照${CRITIQUE_ON ? "评论员意见、" : ""}图片与 issues，列出最多 5 条修改（先轮廓比例、再结构、最后细节），只用 Edit 改需要动的段落（不要用 Write 整份重写：最贵，还容易丢掉做好的部分），再 voxel_build，之后 voxel_finish。`,
+      : `还剩 ${remaining} 次构建${remaining === 1 ? "（最后一次）" : ""}。对照${CRITIQUE_ON ? "评论员意见、" : ""}图片与 issues，列出最多 5 条修改（先轮廓比例、再结构、最后细节），只用 Edit 改需要动的段落（不要用 Write 整份重写：最贵，还容易丢掉做好的部分），再 voxel_build${remaining === 1 ? "，之后 voxel_finish" : ""}。`,
   };
   const content: any[] = [text(summary)];
   // 四视图总是落盘（评论员与评委要用）；render:false 时只是不返回给 AI
@@ -293,7 +295,7 @@ async function critique(s: RunState): Promise<string> {
   let inner: string[] = [];
   try { if (analysis?.interior?.rooms?.length) inner = await interiorRenders(model, analysis.interior.rooms, focusBox, !!s.site, iterDir, "critic", s.name); } catch { /* 室内图失败不影响外观评论 */ }
   const prompt = [
-    "你是一位严格、直言不讳的建筑评论员，同时精通 Minecraft 建筑。下面是一个体素建筑的需求原文，以及它当前的渲染图。建造者只剩最后一次修改机会，你的意见要能直接照做。",
+    `你是一位严格、直言不讳的建筑评论员，同时精通 Minecraft 建筑。下面是一个体素建筑的需求原文，以及它当前的渲染图。${s.maxIterations - s.iteration <= 1 ? "建造者只剩最后一次修改机会" : `建造者还有 ${s.maxIterations - s.iteration} 次修改机会（这是第 ${s.iteration} 轮评审）`}，你的意见要能直接照做。`,
     "", "【需求】", s.prompt, "",
     `请用 Read 工具查看这些图片：${imgs.filter(existsSync).join("、")}（前两张为东南、西北方向的成品透视，第三张为正/侧/顶正交 + 透视四视图，刻度为方块坐标，+x 东、+z 南）。`,
     details.length ? `特写图：${details.join("、")}（作品较大，整体图上细节太小；这几张是局部近景，细节与材质以它们为准）。` : "",

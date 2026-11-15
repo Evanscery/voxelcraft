@@ -1,0 +1,3 @@
+{ "name": "megaship", "title": "T9 超巨型蒸汽朋克 × 魔法朋克飞艇（天空，无场地；巨型载具 + 风格融合 + 多层分舱 + 机械可信）", "maxIter": 3,
+  "timeoutMin": 100, "maxTurns": 110, "wallMinutes": 85,
+  "keys": { "form": "整体造型", "fusion": "蒸汽 × 魔法融合", "mechanics": "机械与浮升", "zoning": "功能分区", "scale": "规模与细节" } }

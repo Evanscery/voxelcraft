@@ -1,0 +1,965 @@
+{
+ "fatal": null,
+ "issues": [
+  {
+   "type": "room_unfurnished",
+   "message": "房间 艏观景廊（observation）看不出用途，缺少：窗（至少 4 格玻璃，现有 2）"
+  },
+  {
+   "type": "mech_trim",
+   "message": "重心比浮心偏艇尾 11.1 m，静止时抬头约 16°：把约 86700 kg 往艇首挪（发动机、货舱、燃料），或在艇首约 1/3 艇长处加同等压舱；也可以在放气囊之前 const w = b.weigh()，把气囊中心沿船长方向对准 w.com"
+  }
+ ],
+ "logs": [
+  "hull {\"HW\":14,\"bowX\":85,\"sternX\":-84,\"lv\":[[36,4,\"[[-83,-13],[81,13]]\"],[31,4,\"[[-74,-12],[74,12]]\"],[26,4,\"[[-45,-8],[45,8]]\"]]}",
+  "stern {\"xE\":-63,\"hubX\":-87,\"sOy\":32}",
+  "weigh {\"t\":528.2,\"com\":[-16.4,34.7,-0.4],\"need\":80031,\"R\":21,\"cx\":-14,\"heaviest\":[\"木构/杂项 265.6 t\",\"金属 160.4 t\",\"燃料 54.4 t\",\"机器 33.8 t\"]}",
+  "final {\"t\":628.2,\"com\":[-14.1,39.9,-0.4],\"lift\":{\"volume\":178744,\"liftT\":1179.7,\"ratio\":1.9}}"
+ ],
+ "notes": [],
+ "execMs": 1953,
+ "focals": [
+  {
+   "name": "主魔导核心",
+   "min": [
+    -16,
+    32,
+    -16
+   ],
+   "max": [
+    16,
+    64,
+    16
+   ]
+  },
+  {
+   "name": "舰桥",
+   "min": [
+    30,
+    32,
+    -16
+   ],
+   "max": [
+    62,
+    64,
+    16
+   ]
+  },
+  {
+   "name": "艉部推进器组",
+   "min": [
+    -104,
+    14,
+    -18
+   ],
+   "max": [
+    -68,
+    50,
+    18
+   ]
+  }
+ ],
+ "prefabs": {
+  "lev-crystal": 5,
+  "deck-lamp": 10,
+  "deck-gun": 8
+ },
+ "districts": [
+  {
+   "name": "主魔导核心",
+   "blocks": 7118,
+   "kinds": 39,
+   "detail": 0.1
+  },
+  {
+   "name": "舰桥",
+   "blocks": 6636,
+   "kinds": 41,
+   "detail": 0.13
+  },
+  {
+   "name": "艉部推进器组",
+   "blocks": 3020,
+   "kinds": 37,
+   "detail": 0.15
+  }
+ ],
+ "weakest": "主魔导核心",
+ "analysis": {
+  "blockCount": 70037,
+  "terrainCount": 0,
+  "bounds": {
+   "min": [
+    -130,
+    13,
+    -30
+   ],
+   "max": [
+    111,
+    103,
+    30
+   ],
+   "size": [
+    242,
+    91,
+    61
+   ]
+  },
+  "building": {
+   "min": [
+    -130,
+    13,
+    -30
+   ],
+   "max": [
+    111,
+    103,
+    30
+   ],
+   "size": [
+    242,
+    91,
+    61
+   ],
+   "meters": "121.0m × 45.5m × 30.5m（按 1 格=0.5m）"
+  },
+  "paletteTop": [
+   [
+    "dark_oak_planks",
+    16621
+   ],
+   [
+    "white_terracotta",
+    13259
+   ],
+   [
+    "light_gray_terracotta",
+    12367
+   ],
+   [
+    "spruce_planks",
+    5246
+   ],
+   [
+    "waxed_copper_block",
+    5204
+   ],
+   [
+    "stripped_spruce_log",
+    2370
+   ],
+   [
+    "waxed_cut_copper",
+    2183
+   ],
+   [
+    "red_terracotta",
+    1896
+   ],
+   [
+    "stripped_dark_oak_log",
+    1560
+   ],
+   [
+    "dark_oak_fence",
+    1000
+   ],
+   [
+    "amethyst_block",
+    1000
+   ],
+   [
+    "glass",
+    741
+   ]
+  ],
+  "floating": {
+   "blocks": 9,
+   "groups": [
+    {
+     "size": 9,
+     "min": [
+      96,
+      78,
+      -1
+     ],
+     "max": [
+      96,
+      80,
+      1
+     ]
+    }
+   ]
+  },
+  "pillars": {
+   "count": 0,
+   "ungrounded": 0,
+   "samples": []
+  },
+  "symmetry": {
+   "x": 0.28,
+   "z": 0.6
+  },
+  "interior": {
+   "rooms": [
+    {
+     "name": "星图室",
+     "use": "library",
+     "y": 41,
+     "height": 5,
+     "rect": [
+      [
+       35,
+       -5
+      ],
+      [
+       53,
+       5
+      ]
+     ],
+     "area": 209,
+     "walkable": 156,
+     "reached": 156,
+     "reachable": true,
+     "items": 204,
+     "kinds": 11,
+     "light": {
+      "min": 5,
+      "dark": 0,
+      "dim": 51
+     },
+     "windows": 63,
+     "missing": []
+    },
+    {
+     "name": "舰桥",
+     "use": "helm",
+     "y": 47,
+     "height": 5,
+     "rect": [
+      [
+       35,
+       -5
+      ],
+      [
+       53,
+       5
+      ]
+     ],
+     "area": 203,
+     "walkable": 196,
+     "reached": 196,
+     "reachable": true,
+     "items": 35,
+     "kinds": 18,
+     "light": {
+      "min": 5,
+      "dark": 0,
+      "dim": 26
+     },
+     "windows": 143,
+     "missing": []
+    },
+    {
+     "name": "主魔导核心舱",
+     "use": "arcane",
+     "y": 41,
+     "height": 8,
+     "rect": [
+      [
+       -7,
+       -7
+      ],
+      [
+       7,
+       7
+      ]
+     ],
+     "area": 220,
+     "walkable": 198,
+     "reached": 174,
+     "reachable": true,
+     "items": 103,
+     "kinds": 13,
+     "light": {
+      "min": 6,
+      "dark": 0,
+      "dim": 7
+     },
+     "windows": 288,
+     "missing": []
+    },
+    {
+     "name": "舰长室",
+     "use": "cabin",
+     "y": 41,
+     "height": 5,
+     "rect": [
+      [
+       -79,
+       -6
+      ],
+      [
+       -62,
+       6
+      ]
+     ],
+     "area": 231,
+     "walkable": 227,
+     "reached": 227,
+     "reachable": true,
+     "items": 126,
+     "kinds": 10,
+     "light": {
+      "min": 4,
+      "dark": 0,
+      "dim": 68
+     },
+     "windows": 55,
+     "missing": []
+    },
+    {
+     "name": "艉舱酒吧",
+     "use": "tavern",
+     "y": 36,
+     "height": 4,
+     "rect": [
+      [
+       -83,
+       -11
+      ],
+      [
+       -59,
+       11
+      ]
+     ],
+     "area": 477,
+     "walkable": 425,
+     "reached": 421,
+     "reachable": true,
+     "items": 414,
+     "kinds": 15,
+     "light": {
+      "min": 3,
+      "dark": 0,
+      "dim": 53
+     },
+     "windows": 4,
+     "missing": []
+    },
+    {
+     "name": "餐厅",
+     "use": "dining",
+     "y": 36,
+     "height": 4,
+     "rect": [
+      [
+       -57,
+       -13
+      ],
+      [
+       -35,
+       13
+      ]
+     ],
+     "area": 584,
+     "walkable": 556,
+     "reached": 556,
+     "reachable": true,
+     "items": 492,
+     "kinds": 15,
+     "light": {
+      "min": 4,
+      "dark": 0,
+      "dim": 107
+     },
+     "windows": 2,
+     "missing": []
+    },
+    {
+     "name": "厨房",
+     "use": "kitchen",
+     "y": 36,
+     "height": 4,
+     "rect": [
+      [
+       -33,
+       -13
+      ],
+      [
+       -19,
+       13
+      ]
+     ],
+     "area": 401,
+     "walkable": 393,
+     "reached": 393,
+     "reachable": true,
+     "items": 42,
+     "kinds": 14,
+     "light": {
+      "min": 6,
+      "dark": 0,
+      "dim": 41
+     },
+     "windows": 8,
+     "missing": []
+    },
+    {
+     "name": "炼金室",
+     "use": "arcane",
+     "y": 36,
+     "height": 4,
+     "rect": [
+      [
+       -17,
+       -13
+      ],
+      [
+       15,
+       13
+      ]
+     ],
+     "area": 876,
+     "walkable": 862,
+     "reached": 862,
+     "reachable": true,
+     "items": 77,
+     "kinds": 16,
+     "light": {
+      "min": 5,
+      "dark": 0,
+      "dim": 86
+     },
+     "windows": 18,
+     "missing": []
+    },
+    {
+     "name": "上层梯厅",
+     "use": "corridor",
+     "y": 36,
+     "height": 4,
+     "rect": [
+      [
+       17,
+       -13
+      ],
+      [
+       29,
+       13
+      ]
+     ],
+     "area": 329,
+     "walkable": 315,
+     "reached": 315,
+     "reachable": true,
+     "items": 52,
+     "kinds": 7,
+     "light": {
+      "min": 0,
+      "dark": 18,
+      "dim": 193,
+      "darkest": [
+       17,
+       36,
+       11
+      ]
+     },
+     "windows": 2,
+     "missing": []
+    },
+    {
+     "name": "船员舱",
+     "use": "bunks",
+     "y": 36,
+     "height": 4,
+     "rect": [
+      [
+       31,
+       -12
+      ],
+      [
+       61,
+       12
+      ]
+     ],
+     "area": 624,
+     "walkable": 569,
+     "reached": 569,
+     "reachable": true,
+     "items": 174,
+     "kinds": 10,
+     "light": {
+      "min": 5,
+      "dark": 0,
+      "dim": 89
+     },
+     "windows": 2,
+     "missing": []
+    },
+    {
+     "name": "艏观景廊",
+     "use": "observation",
+     "y": 36,
+     "height": 4,
+     "rect": [
+      [
+       63,
+       -6
+      ],
+      [
+       81,
+       6
+      ]
+     ],
+     "area": 132,
+     "walkable": 131,
+     "reached": 131,
+     "reachable": true,
+     "items": 103,
+     "kinds": 7,
+     "light": {
+      "min": 5,
+      "dark": 0,
+      "dim": 22
+     },
+     "windows": 2,
+     "missing": [
+      "窗（至少 4 格玻璃，现有 2）"
+     ]
+    },
+    {
+     "name": "轮机舱",
+     "use": "engine",
+     "y": 31,
+     "height": 4,
+     "rect": [
+      [
+       -74,
+       -11
+      ],
+      [
+       -49,
+       11
+      ]
+     ],
+     "area": 484,
+     "walkable": 417,
+     "reached": 417,
+     "reachable": true,
+     "items": 374,
+     "kinds": 17,
+     "light": {
+      "min": 7,
+      "dark": 0,
+      "dim": 2
+     },
+     "windows": 6,
+     "missing": []
+    },
+    {
+     "name": "锅炉舱",
+     "use": "engine",
+     "y": 31,
+     "height": 4,
+     "rect": [
+      [
+       -47,
+       -12
+      ],
+      [
+       -17,
+       12
+      ]
+     ],
+     "area": 756,
+     "walkable": 700,
+     "reached": 700,
+     "reachable": true,
+     "items": 177,
+     "kinds": 15,
+     "light": {
+      "min": 5,
+      "dark": 0,
+      "dim": 52
+     },
+     "windows": 18,
+     "missing": []
+    },
+    {
+     "name": "机械工坊",
+     "use": "workshop",
+     "y": 31,
+     "height": 4,
+     "rect": [
+      [
+       -15,
+       -12
+      ],
+      [
+       15,
+       12
+      ]
+     ],
+     "area": 770,
+     "walkable": 749,
+     "reached": 749,
+     "reachable": true,
+     "items": 83,
+     "kinds": 17,
+     "light": {
+      "min": 3,
+      "dark": 0,
+      "dim": 158
+     },
+     "windows": 18,
+     "missing": []
+    },
+    {
+     "name": "中层梯厅",
+     "use": "corridor",
+     "y": 31,
+     "height": 4,
+     "rect": [
+      [
+       17,
+       -12
+      ],
+      [
+       29,
+       12
+      ]
+     ],
+     "area": 319,
+     "walkable": 307,
+     "reached": 307,
+     "reachable": true,
+     "items": 50,
+     "kinds": 5,
+     "light": {
+      "min": 0,
+      "dark": 25,
+      "dim": 185,
+      "darkest": [
+       17,
+       31,
+       -12
+      ]
+     },
+     "windows": 8,
+     "missing": []
+    },
+    {
+     "name": "图书馆",
+     "use": "library",
+     "y": 31,
+     "height": 4,
+     "rect": [
+      [
+       31,
+       -11
+      ],
+      [
+       74,
+       11
+      ]
+     ],
+     "area": 726,
+     "walkable": 580,
+     "reached": 554,
+     "reachable": true,
+     "items": 765,
+     "kinds": 11,
+     "light": {
+      "min": 4,
+      "dark": 0,
+      "dim": 101
+     },
+     "windows": 4,
+     "missing": []
+    },
+    {
+     "name": "煤舱",
+     "use": "storage",
+     "y": 26,
+     "height": 4,
+     "rect": [
+      [
+       -45,
+       -8
+      ],
+      [
+       -25,
+       8
+      ]
+     ],
+     "area": 300,
+     "walkable": 312,
+     "reached": 312,
+     "reachable": true,
+     "items": 203,
+     "kinds": 9,
+     "light": {
+      "min": 6,
+      "dark": 0,
+      "dim": 29
+     },
+     "windows": 8,
+     "missing": []
+    },
+    {
+     "name": "主货舱",
+     "use": "storage",
+     "y": 26,
+     "height": 4,
+     "rect": [
+      [
+       -23,
+       -8
+      ],
+      [
+       15,
+       8
+      ]
+     ],
+     "area": 663,
+     "walkable": 595,
+     "reached": 595,
+     "reachable": true,
+     "items": 179,
+     "kinds": 5,
+     "light": {
+      "min": 6,
+      "dark": 0,
+      "dim": 61
+     },
+     "windows": 0,
+     "missing": []
+    },
+    {
+     "name": "下层梯厅",
+     "use": "corridor",
+     "y": 26,
+     "height": 4,
+     "rect": [
+      [
+       17,
+       -7
+      ],
+      [
+       29,
+       7
+      ]
+     ],
+     "area": 195,
+     "walkable": 187,
+     "reached": 187,
+     "reachable": true,
+     "items": 24,
+     "kinds": 4,
+     "light": {
+      "min": 0,
+      "dark": 13,
+      "dim": 142,
+      "darkest": [
+       23,
+       26,
+       6
+      ]
+     },
+     "windows": 0,
+     "missing": []
+    },
+    {
+     "name": "锻造间",
+     "use": "smithy",
+     "y": 26,
+     "height": 4,
+     "rect": [
+      [
+       31,
+       -6
+      ],
+      [
+       45,
+       6
+      ]
+     ],
+     "area": 181,
+     "walkable": 187,
+     "reached": 187,
+     "reachable": true,
+     "items": 71,
+     "kinds": 15,
+     "light": {
+      "min": 6,
+      "dark": 0,
+      "dim": 16
+     },
+     "windows": 2,
+     "missing": []
+    }
+   ],
+   "unreachable": [],
+   "zoning": []
+  },
+  "mech": {
+   "kind": "airship",
+   "name": "星炉号",
+   "facing": "east",
+   "lengthM": 242,
+   "mass": {
+    "t": 628.2,
+    "com": [
+     -14.1,
+     39.9,
+     -0.4
+    ],
+    "blocks": 70037,
+    "heaviest": [
+     "木构/杂项 286.3 t",
+     "金属 203.3 t",
+     "燃料 54.4 t",
+     "机器 33.8 t"
+    ],
+    "grade": "light"
+   },
+   "power": {
+    "sources": [
+     "主魔导核心 1620 kW",
+     "主汽机 900 kW",
+     "主汽机 900 kW",
+     "舷侧汽机 250 kW",
+     "舷侧汽机 250 kW",
+     "舷侧汽机 250 kW",
+     "舷侧汽机 250 kW",
+     "舷侧汽机 250 kW",
+     "舷侧汽机 250 kW"
+    ],
+    "kW": 4920,
+    "unpowered": 0,
+    "enduranceH": {
+     "steam": 20.6
+    }
+   },
+   "propulsion": {
+    "thrusters": 8,
+    "forwardKN": 225.6,
+    "lateralKN": 0,
+    "liftKgFromRotors": 0,
+    "vmaxKmh": 133,
+    "list": [
+     {
+      "at": [
+       -87,
+       32,
+       -6
+      ],
+      "facing": "east",
+      "kN": 40.4,
+      "kW": 900
+     },
+     {
+      "at": [
+       -87,
+       32,
+       6
+      ],
+      "facing": "east",
+      "kN": 40.4,
+      "kW": 900
+     },
+     {
+      "at": [
+       -69,
+       30,
+       -24
+      ],
+      "facing": "east",
+      "kN": 24.1,
+      "kW": 520
+     },
+     {
+      "at": [
+       -69,
+       30,
+       24
+      ],
+      "facing": "east",
+      "kN": 24.1,
+      "kW": 520
+     },
+     {
+      "at": [
+       -43,
+       30,
+       -24
+      ],
+      "facing": "east",
+      "kN": 24.1,
+      "kW": 520
+     },
+     {
+      "at": [
+       -43,
+       30,
+       24
+      ],
+      "facing": "east",
+      "kN": 24.1,
+      "kW": 520
+     },
+     {
+      "at": [
+       -17,
+       30,
+       -24
+      ],
+      "facing": "east",
+      "kN": 24.1,
+      "kW": 520
+     },
+     {
+      "at": [
+       -17,
+       30,
+       24
+      ],
+      "facing": "east",
+      "kN": 24.1,
+      "kW": 520
+     }
+    ]
+   },
+   "lift": {
+    "gas": "arcane",
+    "volume": 178744,
+    "liftT": 1179.7,
+    "ratio": 1.9,
+    "spareT": 551.5
+   },
+   "balance": {
+    "cob": [
+     -3,
+     79,
+     0
+    ],
+    "com": [
+     -14.1,
+     39.9,
+     -0.4
+    ],
+    "pendulumM": 39.1,
+    "pitchDeg": -15.9,
+    "rollDeg": -0.5
+   },
+   "control": {
+    "verticalM2": 1111,
+    "horizontalM2": 978,
+    "needM2": 318,
+    "finsAftM": 104.2,
+    "helmForwardM": 58.1
+   }
+  }
+ }
+}

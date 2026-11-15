@@ -22,7 +22,7 @@ Voxel building generator (any style: East Asian, Western, fantasy, generic). A b
 ## Bench
 - `scripts/bench.sh <task> [tag]`: headless builder (2 builds + auto critique) → JUDGES (default 2) parallel judges → `summary.json`, `bench/HISTORY.md`, one `SCORE ...` line.
 - Tasks: t1-kiyomizu-site, t2-pagoda-site, t3-kiyomizu-flat, t4-machiya-interior (interior function; judges also see final-plan.jpg), t5-gothic-chapel, t6-octagon-tower (lakeside-1, water).
-- Env: JUDGES (default 2), MAXI (1|2, default 2), CRITIQUE=0 (disable), SKIP_BUILD=1, MODEL, JUDGE_MODEL.
+- Env: JUDGES (default 2), MAXI (1|2|3, default 2; 3 = two critique rounds), CRITIQUE=0 (disable), SKIP_BUILD=1, MODEL, EFFORT (builder --effort), JUDGE_MODEL.
 - No hard score target: read the judges' strengths/weaknesses first; scores are a reference only. Judges do not grade the site itself, only how the building meets it.
 - Skills docs must stay task-neutral (guard test bans task-specific numbers/words).
 
