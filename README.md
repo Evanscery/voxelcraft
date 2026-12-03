@@ -8,6 +8,8 @@ Claude 写 JS 脚本（DSL） ─► 沙箱执行 → 体素 + 自动检查 ─�
                                                                     └──── Edit 脚本，下一轮 ◄──────┘
 ```
 
+> **在 Minecraft 里使用（NeoForge 1.21.1 mod）**：见 [docs/getting-started.md](docs/getting-started.md)。可以用 Claude Code 或 Antigravity CLI（Gemini）作为 AI harness，切换方法见 [docs/agents.md](docs/agents.md)。
+
 ## 安装
 
 ```bash

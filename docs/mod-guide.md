@@ -6,8 +6,9 @@
 
 1. **mod 本体**：在 `mod/` 下执行 `./gradlew build`，产物是 `mod/build/libs/voxelcraft-<版本>.jar`。把它放进实例的 `mods/` 目录。实例需要 NeoForge 21.1.x；联机时客户端和服务端都要装。
 2. **AI 桥接**：只需要装在跑服务端的那台机器上；单人游戏就是本机。
-   - 先装 Node.js 20 或更高版本，以及 Claude Code。
-   - 执行 `claude auth login`，用 Claude 订阅登录。桥接会主动去掉 `ANTHROPIC_API_KEY`，所以不会走按量计费的 API。
+   - 先装 Node.js 20 或更高版本，再装一种 AI harness：
+     - **Claude Code**（默认）：执行 `claude auth login`，用 Claude 订阅登录。桥接会主动去掉 `ANTHROPIC_API_KEY`，所以不会走按量计费的 API。
+     - **Google Antigravity CLI（`agy`，Gemini 等模型）**：先在终端运行一次 `agy` 登录，并在提示时信任 `<游戏目录>/voxelcraft` 文件夹（无头会话不会再问）。然后在配置里设 `bridge.agent = "agy"`，可用 `agy models` 查模型名填进 `bridge.model`。
    - Linux/macOS：`scripts/install-bridge.sh <游戏目录>`。
    - Windows：`powershell -ExecutionPolicy Bypass -File scripts\install-bridge.ps1 -GameDir "<游戏目录>"`。
    - 游戏目录指包含 `mods/` 的那个文件夹（实例目录或服务器目录）。脚本会装到 `<游戏目录>/voxelcraft/bridge/`，最后运行一次 `doctor` 自检。
@@ -16,6 +17,8 @@
 | 键 | 默认 | 说明 |
 |---|---|---|
 | `bridge.autostart` | true | 随服务器启动桥接 |
+| `bridge.agent` | `claude` | 设计用的 harness：`claude`（Claude Code）或 `agy`（Antigravity CLI，Gemini） |
+| `bridge.agentPath` / `bridge.model` / `bridge.effort` | 空 | harness 可执行文件路径；模型（如 `gemini-4-neon-high`）；推理强度（low…max）。空 = 默认 |
 | `bridge.dir` / `bridge.node` / `bridge.claude` | 空 / `node` / 空 | 桥接目录、Node 和 claude 的路径（不在 PATH 上时填写） |
 | `bridge.maxTurns` / `bridge.timeoutMinutes` | 60 / 45 | 单个设计任务的回合和时长上限 |
 | `permissions.level` | 2 | 联机时发起 AI 设计、立即放置所需的权限等级（单人存档主人总是可以） |

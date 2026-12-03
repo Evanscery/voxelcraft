@@ -7,7 +7,7 @@
    ⇅ CustomPacketPayload（net/Payloads.java）
 [服务端 mod] ScanTask(分 tick) → scan@1 ─┐        BlueprintStore(<world>/voxelcraft/blueprints)
    BridgeManager ── HTTP 127.0.0.1 + Bearer token ──┤
-[桥接 node dist/cli.js serve] JobQueue(FIFO 串行) → claude -p（订阅登录）→ MCP voxel_start … voxel_finish
+[桥接 node dist/cli.js serve] JobQueue(FIFO 串行) → agent 会话（claude -p / agy -p，见 src/agents）→ MCP voxel_start … voxel_finish
    → final.nbt + final-materials.json + 预览图 → mod 导入为蓝图
 ```
 
@@ -23,18 +23,18 @@
 ## 桥接（`src/bridge/`）
 
 - **启动**：mod 在服务器启动时执行 `node <bridgeDir>/dist/cli.js serve --root <gameDir>/voxelcraft/jobs --max-turns N --timeout-min M`。
-  - 环境变量：`VOXELCRAFT_TOKEN`（随机 token）、`VOXELCRAFT_CLAUDE`（可选，claude 路径）、`VOXELCRAFT_CLIENT_JAR`（客户端带贴图的 jar，有则不下载贴图）；**删除 `ANTHROPIC_API_KEY`**，强制走订阅登录。
+  - 环境变量：`VOXELCRAFT_TOKEN`（随机 token）、`VOXELCRAFT_CLAUDE` / `VOXELCRAFT_AGY`（可选，可执行文件路径；mod 也可用 `--bin` 传入）；harness、模型和推理强度用 `serve --agent claude|agy --model M --effort E` 传入、`VOXELCRAFT_CLIENT_JAR`（客户端带贴图的 jar，有则不下载贴图）；**删除 `ANTHROPIC_API_KEY`**，强制走订阅登录。
   - 桥接打印 `READY port=N` 后可用；stdin 关闭（游戏退出）即退出。异常退出时 mod 最多自动重启 3 次。
 - **HTTP**（只监听 127.0.0.1，所有请求带 `Authorization: Bearer <token>`，否则 401）：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/health` | `{ok, claude:{loggedIn, authMethod}, …}`（`claude auth status`，有缓存） |
+| GET | `/health` | `{ok, agent, auth:{loggedIn, detail}, …}`（不调用模型的登录检查：`claude auth status` / `agy usage`，缓存 60 秒） |
 | POST | `/jobs` | `{kind:"design", scan, prompt, owner}` 或 `{kind:"revise", parent, prompt, owner}` → job |
 | GET | `/jobs`、`/jobs/:id` | 状态 `queued/running/done/failed/cancelled`、phase（当前 `voxel_*` 工具）、轮次、评审文字、预览图路径、结果路径 |
-| DELETE | `/jobs/:id` | 取消（杀掉 claude 进程） |
+| DELETE | `/jobs/:id` | 取消（杀掉 agent 进程） |
 
-- **任务**：FIFO，一次只跑一个（订阅有速率限制）。每个任务在自己的 job 目录里执行 `claude -p`（提示经 stdin 传入）：`--plugin-dir <bridgeDir> --max-turns N --permission-mode acceptEdits --output-format stream-json --verbose --allowedTools Read Skill ToolSearch mcp__plugin_voxelcraft_voxelcraft`。不给 Bash；编辑权限只限 job 目录。
+- **任务**：FIFO，一次只跑一个（订阅有速率限制）。每个任务在自己的 job 目录里起一个 builder 会话。agy：在 job 目录写工作区插件 `.agents/plugins/voxelcraft/`（mcp_config.json + skills），用会话级 `--settings` 权限：允许 MCP 和读文件，只能写 job 目录，禁止 shell。claude：执行 `claude -p`（提示经 stdin 传入）：`--plugin-dir <bridgeDir> --max-turns N --permission-mode acceptEdits --output-format stream-json --verbose --allowedTools Read Skill ToolSearch mcp__plugin_voxelcraft_voxelcraft`。不给 Bash；编辑权限只限 job 目录。
   - design：`voxel_start(site=<scan 文件>)` → 两轮 build（自动评审）→ `voxel_finish`。
   - revise：`voxel_start(base_script=<父任务最后的脚本>, max_iterations=1)`，只 Edit 修改 → build 1 轮 → finish。
 - **结果**：`final.nbt`（结构 diff）、`final-materials.json`（`origin` = nbt (0,0,0) 的世界坐标）、预览 JPG。mod 轮询到 done 后导入 `BlueprintStore`，聊天栏给出 `/voxelcraft take <id>` 链接。

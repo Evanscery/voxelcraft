@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Install the VoxelCraft AI bridge next to a Minecraft instance, where the mod looks for it:
 #   <gameDir>/voxelcraft/bridge/{dist,skills,commands,.claude-plugin,.mcp.json,node_modules}
-# Needs Node >= 20 and a logged-in Claude Code (`claude auth login`, subscription). No sudo.
-# Usage: scripts/install-bridge.sh <gameDir>      e.g. ~/.minecraft  or  <server dir>
+# Needs Node >= 20 and a logged-in harness: Claude Code (`claude auth login`, subscription) or Antigravity CLI (`agy`, set bridge.agent = "agy"). No sudo.
+# Usage: scripts/install-bridge.sh <gameDir> [claude|agy]      e.g. ~/.minecraft  or  <server dir>; the 2nd arg only picks which login doctor checks
 set -euo pipefail
 GAME="${1:?usage: scripts/install-bridge.sh <minecraft game dir>}"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DEST="$GAME/voxelcraft/bridge"
+AGENT="${2:-claude}"
 
 cd "$ROOT"
 [ -d node_modules ] || npm ci --no-audit --no-fund
@@ -23,7 +24,7 @@ JSON
 (cd "$DEST" && npx --yes playwright-core install chromium-headless-shell)
 
 echo
-node "$DEST/dist/cli.js" doctor || true
+node "$DEST/dist/cli.js" doctor --agent "$AGENT" || true
 echo
 echo "Installed to $DEST"
-echo "If Node or claude are not on the game's PATH, set bridge.node / bridge.claude in config/voxelcraft-common.toml."
+echo "If Node or the harness are not on the game's PATH, set bridge.node / bridge.agentPath in config/voxelcraft-common.toml."

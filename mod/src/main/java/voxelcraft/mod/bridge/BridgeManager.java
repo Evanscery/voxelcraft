@@ -79,8 +79,14 @@ public final class BridgeManager {
         try {
             Path jobs = root().resolve("jobs");
             Files.createDirectories(jobs);
-            ProcessBuilder pb = new ProcessBuilder(Config.NODE_PATH.get(), cli.toString(), "serve", "--root", jobs.toString(),
-                    "--max-turns", String.valueOf(Config.MAX_TURNS.get()), "--timeout-min", String.valueOf(Config.TIMEOUT_MIN.get()));
+            List<String> cmd = new ArrayList<>(List.of(Config.NODE_PATH.get(), cli.toString(), "serve", "--root", jobs.toString(),
+                    "--max-turns", String.valueOf(Config.MAX_TURNS.get()), "--timeout-min", String.valueOf(Config.TIMEOUT_MIN.get())));
+            String agent = Config.AGENT.get().isBlank() ? "claude" : Config.AGENT.get().trim();
+            cmd.addAll(List.of("--agent", agent));
+            if (!Config.AGENT_PATH.get().isBlank()) cmd.addAll(List.of("--bin", Config.AGENT_PATH.get()));
+            if (!Config.MODEL.get().isBlank()) cmd.addAll(List.of("--model", Config.MODEL.get().trim()));
+            if (!Config.EFFORT.get().isBlank()) cmd.addAll(List.of("--effort", Config.EFFORT.get().trim()));
+            ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.directory(bridgeDir().toFile());
             pb.environment().put("VOXELCRAFT_TOKEN", token);
             if (!Config.CLAUDE_PATH.get().isBlank()) pb.environment().put("VOXELCRAFT_CLAUDE", Config.CLAUDE_PATH.get());

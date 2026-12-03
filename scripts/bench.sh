@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# 基准 v2：全新 claude -p 会话加载插件完成任务 → JUDGES 位（默认 2）全新会话的评委只看成品图（+ 地形融合指标）打分，取中位数 → 追加 bench/HISTORY.md
+# 基准 v2：全新 agent 会话（AGENT=claude|agy…，见 src/agents）加载插件完成任务 → JUDGES 位（默认 2）全新会话的评委只看成品图（+ 地形融合指标）打分，取中位数 → 追加 bench/HISTORY.md
 #   scripts/bench.sh <任务 id> [标签]        任务见 bench/tasks/
 #   环境变量（请串行跑任务）：
 #     流程固定两轮：初稿 → 自动评论 → 修正 → finish。CRITIQUE=0 关闭第 1 轮后的自动评论
 #     JUDGES=n 评委人数（默认 2，严控成本）；MAXI=1|2|3 迭代上限（默认 2；3 = 两轮评审）；SKIP_BUILD=1 不重新构建 dist
-#     MODEL / JUDGE_MODEL：builder / 评委模型（默认不传，用 claude 默认模型，保持与历史可比）；EFFORT：builder 的 --effort（low…max）
+#     AGENT：builder 的 harness（claude 默认 / agy = Google Antigravity CLI，跑 Gemini 等）；评论员默认跟 builder 同一 harness，可用 CRITIC_AGENT / CRITIC_MODEL 单独指定
+#     JUDGE_AGENT：评委 harness（默认 claude，保持与历史可比）
+#     MODEL / JUDGE_MODEL：builder / 评委模型（默认不传，用该 harness 的默认模型）；EFFORT：builder 的 --effort（low…max）
 #   stdout 只有几行进度和最后一行 SCORE，完整数据在 <运行目录>/summary.json
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,9 +28,15 @@ PROMPT="使用 voxel-build skill 完成下面的建筑需求。调用 voxel_star
 
 $(cat "$T/prompt.md")"
 
-echo "▶ builder [$TASK] → $OUT"
-( cd "$OUT/work" && VOXELCRAFT_RUNS="$OUT" VOXELCRAFT_CRITIQUE="${CRITIQUE:-1}" VOXELCRAFT_MAX_ITER="$MAXI" VOXELCRAFT_WALL_MINUTES="$WALL" timeout "${TMIN}m" claude -p "$PROMPT" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} --plugin-dir "$ROOT" --max-turns "$TURNS" \
-    --dangerously-skip-permissions --output-format stream-json --verbose > "$OUT/transcript.jsonl" 2> "$OUT/builder.err" ) \
+AGENT=${AGENT:-claude}; JUDGE_AGENT=${JUDGE_AGENT:-claude}
+printf '%s' "$PROMPT" > "$OUT/prompt.txt"
+echo "▶ builder [$TASK · $AGENT${MODEL:+ $MODEL}] → $OUT"
+# 统一入口：各 harness 的参数、插件加载、输出解析都在 src/agents；transcript 是原始 stream-json，session.json 是归一化的统计
+node "$ROOT/dist/cli.js" agent builder --agent "$AGENT" --cwd "$OUT/work" --prompt-file "$OUT/prompt.txt" --plugin "$ROOT" \
+    --max-turns "$TURNS" --timeout-min "$TMIN" ${MODEL:+--model "$MODEL"} ${EFFORT:+--effort "$EFFORT"} \
+    --env VOXELCRAFT_RUNS="$OUT" --env VOXELCRAFT_CRITIQUE="${CRITIQUE:-1}" --env VOXELCRAFT_MAX_ITER="$MAXI" --env VOXELCRAFT_WALL_MINUTES="$WALL" \
+    ${CRITIC_AGENT:+--env VOXELCRAFT_CRITIC_AGENT="$CRITIC_AGENT"} ${CRITIC_MODEL:+--env VOXELCRAFT_CRITIC_MODEL="$CRITIC_MODEL"} \
+    --transcript "$OUT/transcript.jsonl" --stats "$OUT/session.json" 2> "$OUT/builder.err" \
   || echo "⚠ builder 退出码 $?"
 
 RUN=$(ls -d "$OUT/$NAME"-* 2>/dev/null | head -1 || true)
@@ -57,10 +65,13 @@ ${METRICS:+
 机械自动分析（参考，1 格 = 1 m）：$MECH}
 
 ${SITE:+场地是给定的：不要评价或扣分于场地本身的属性（坡度缓急、高差大小、位置、地貌是否有戏剧性），只评价建筑如何利用并衔接这块地形。
-}请用 Read 工具查看这些图：$IMGS。先写优点与问题（定性评价是主要输出），再按标准打分；只评价图像，不需要看任何代码。"
-  # 独立评委（各自全新会话）并行打分，取中位数
+}请用{{READ_TOOL}}查看这些图：$IMGS。先写优点与问题（定性评价是主要输出），再按标准打分；只评价图像，不需要看任何代码。"
+  # 独立评委（各自全新会话、只读）并行打分，取中位数；{{READ_TOOL}} 由各 harness 换成它看图的工具名
+  printf '%s' "$JUDGE" > "$OUT/judge-prompt.txt"
   for k in $(seq 1 "${JUDGES:-2}"); do
-    ( cd "$RUN" && timeout 12m claude -p "$JUDGE" ${JUDGE_MODEL:+--model "$JUDGE_MODEL"} --allowedTools Read --max-turns 16 --output-format json > "$OUT/judge-$k.json" 2> "$OUT/judge-$k.err" ) || echo "⚠ judge $k 退出码 $?" &
+    node "$ROOT/dist/cli.js" agent judge --agent "$JUDGE_AGENT" --cwd "$RUN" --prompt-file "$OUT/judge-prompt.txt" ${JUDGE_MODEL:+--model "$JUDGE_MODEL"} \
+        --max-turns 16 --timeout-min 12 --read-dir "$RUN" --text "$OUT/judge-$k.txt" --stats "$OUT/judge-$k.stats.json" 2> "$OUT/judge-$k.err" \
+      || echo "⚠ judge $k 退出码 $?" &
   done
   wait
 fi

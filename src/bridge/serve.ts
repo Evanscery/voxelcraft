@@ -3,9 +3,9 @@
 //   GET    /jobs            → Job[]（最近 50 个）
 //   GET    /jobs/:id        → JobView（含轮次、预览图路径、评论员意见、结果路径）
 //   DELETE /jobs/:id        → {cancelled}
-//   GET    /health          → {ok, claude:{loggedIn, authMethod}, textures, busy}
+//   GET    /health          → {ok, agent, auth:{loggedIn, detail}, textures, busy}（auth 用 harness 自己不调模型的登录检查）
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { execFile } from "node:child_process";
+import { binOf, type AuthStatus } from "../agents/index.js";
 import { JobQueue, type QueueOpts } from "./jobs.js";
 
 export interface ServeOpts extends QueueOpts { port?: number; token: string; host?: string }
@@ -16,15 +16,7 @@ async function body(req: IncomingMessage): Promise<any> {
   return s ? JSON.parse(s) : {};
 }
 
-let authCache: { at: number; v: any } | null = null;
-function claudeAuth(bin: string): Promise<any> {
-  if (authCache && Date.now() - authCache.at < 60_000) return Promise.resolve(authCache.v);
-  return new Promise(res => execFile(bin, ["auth", "status"], { timeout: 20_000, shell: process.platform === "win32" }, (e, out) => {
-    let v: any = { loggedIn: false, error: e?.message };
-    try { const j = JSON.parse(out); v = { loggedIn: !!j.loggedIn, authMethod: j.authMethod }; } catch { /* 旧版本 claude 无 JSON 输出 */ }
-    authCache = { at: Date.now(), v }; res(v);
-  }));
-}
+let authCache: { at: number; v: AuthStatus } | null = null;
 
 export function serve(o: ServeOpts, extraHealth: () => Record<string, unknown> = () => ({})): Promise<{ server: Server; queue: JobQueue; port: number }> {
   const queue = new JobQueue(o);
@@ -34,8 +26,9 @@ export function serve(o: ServeOpts, extraHealth: () => Record<string, unknown> =
     const url = new URL(req.url ?? "/", "http://x"), parts = url.pathname.split("/").filter(Boolean);
     try {
       if (req.method === "GET" && url.pathname === "/health") {
-        const claude = await claudeAuth(o.claude ?? process.env.VOXELCRAFT_CLAUDE ?? "claude");
-        return send(200, { ok: claude.loggedIn, claude, busy: queue.jobs.some(j => j.status === "running"), ...extraHealth() });
+        if (!authCache || Date.now() - authCache.at > 60_000) authCache = { at: Date.now(), v: await queue.rt.auth(binOf(queue.rt, o.bin ?? o.claude)) };
+        const auth = authCache.v;
+        return send(200, { ok: auth.loggedIn, agent: queue.rt.id, auth, busy: queue.jobs.some(j => j.status === "running"), ...extraHealth() });
       }
       if (parts[0] !== "jobs") return send(404, { error: "not found" });
       if (parts.length === 1 && req.method === "POST") return send(200, queue.submit(await body(req)));

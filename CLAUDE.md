@@ -9,7 +9,8 @@ Voxel building generator (any style: East Asian, Western, fantasy, generic). A b
 - `src/analyze` - checks (floating, pillars, symmetry, interior reachability, fluid leaks), site metrics. `src/render` - headless three.js.
 - `skills/voxel-build/*.md` - the docs the builder learns the DSL from. **Any new or changed DSL op must be documented there**, or the builder will never use it.
 - `bench/tasks/<id>/` (task.json, prompt.md, rubric.md), `bench/sites/`, `bench/HISTORY.md`, `bench/runs/`.
-- `src/bridge/` - `voxelcraft serve`: localhost HTTP job queue that runs `claude -p` (subscription) for the mod. Tests: `test/bridge.test.ts` (fake claude).
+- `src/agents/` - agent harness registry (`claude` = Claude Code, `agy` = Google Antigravity CLI / Gemini): builder, critic and judges all start sessions through it; a new harness is one file + one entry in `RUNTIMES` (see `docs/agents.md`). Tests: `test/agents.test.ts` (fake executables, no LLM).
+- `src/bridge/` - `voxelcraft serve`: localhost HTTP job queue that runs the selected harness for the mod. Tests: `test/bridge.test.ts` (fake claude).
 - `mod/` - NeoForge 1.21.1 mod (`voxelcraft.mod`): `scan/` scan@1 writer, `bridge/BridgeManager`, `design/` jobs, `blueprint/` store + placement + swap, `build/` order, item costs, instant place/undo, `block/` builder machine, `item/` wand + blueprint, `net/` payloads, `client/` ghost renderer, tools, screens, `gametest/`. Docs: `docs/mod-bridge.md`, `docs/mod-guide.md`. Textures from `mod/scripts/gen_textures.py`.
 
 ## Commands
@@ -23,6 +24,7 @@ Voxel building generator (any style: East Asian, Western, fantasy, generic). A b
 - `scripts/bench.sh <task> [tag]`: headless builder (2 builds + auto critique) → JUDGES (default 2) parallel judges → `summary.json`, `bench/HISTORY.md`, one `SCORE ...` line.
 - Tasks: t1-kiyomizu-site, t2-pagoda-site, t3-kiyomizu-flat, t4-machiya-interior (interior function; judges also see final-plan.jpg), t5-gothic-chapel, t6-octagon-tower (lakeside-1, water).
 - Env: JUDGES (default 2), MAXI (1|2|3, default 2; 3 = two critique rounds), CRITIQUE=0 (disable), SKIP_BUILD=1, MODEL, EFFORT (builder --effort), JUDGE_MODEL.
+- Harness: AGENT=claude|agy (builder; the critic follows it unless CRITIC_AGENT / CRITIC_MODEL), JUDGE_AGENT (default claude, keeps scores comparable). Each run writes normalized `session.json` (agy reports tokens, not $).
 - No hard score target: read the judges' strengths/weaknesses first; scores are a reference only. Judges do not grade the site itself, only how the building meets it.
 - Skills docs must stay task-neutral (guard test bans task-specific numbers/words).
 

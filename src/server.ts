@@ -6,7 +6,7 @@ import type { Dir } from "./core/state.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { spawn } from "node:child_process";
+import { getRuntime, startSession } from "./agents/index.js";
 import { flowText } from "./flow.js";
 import { z } from "zod";
 import { VoxelWorld, type ModelData } from "./core/world.js";
@@ -26,6 +26,8 @@ const RUNS = resolve(process.env.VOXELCRAFT_RUNS ?? join(process.cwd(), "voxel-r
 // 默认固定两轮（初稿 → 评审 → 修正）；VOXELCRAFT_MAX_ITER=3 时允许多一轮评审 + 修正
 const LIMITS = { defaultIter: 2, maxIter: Math.min(3, Math.max(2, Number(process.env.VOXELCRAFT_MAX_ITER) || 2)), maxFailures: 4, rendersPerIter: 2, wallMinutes: Number(process.env.VOXELCRAFT_WALL_MINUTES ?? 30) };
 const CRITIQUE_ON = process.env.VOXELCRAFT_CRITIQUE !== "0";
+// 评论员的 harness / 模型：默认与 builder 相同（VOXELCRAFT_AGENT），可单独指定
+const CRITIC = { agent: process.env.VOXELCRAFT_CRITIC_AGENT || process.env.VOXELCRAFT_AGENT, model: process.env.VOXELCRAFT_CRITIC_MODEL || undefined };
 
 interface IterRec { iter: number; blocks: number; issues: number; changed: number; ratio: number }
 interface RunState {
@@ -272,7 +274,7 @@ server.registerTool("voxel_render", {
   } catch (e: any) { return fail(`渲染失败: ${e.message}`); }
 });
 
-// 独立评论员：另起一个只能读图的 claude 会话，只看图和需求挑毛病（弥补自评偏松）。由 voxel_build 在第 1 轮后自动调用；VOXELCRAFT_CRITIQUE=0 关闭
+// 独立评论员：另起一个只能读图的 agent 会话（harness 见 src/agents），只看图和需求挑毛病（弥补自评偏松）。由 voxel_build 在第 1 轮后自动调用；VOXELCRAFT_CRITIQUE=0 关闭
 async function critique(s: RunState): Promise<string> {
   if (!s.lastModel) return "（没有成功的构建）";
   s.critiqued = s.iteration; save(s);
@@ -294,10 +296,12 @@ async function critique(s: RunState): Promise<string> {
   // 有登记房间时，评论员也看室内（分层平面、纵剖、剖切透视）
   let inner: string[] = [];
   try { if (analysis?.interior?.rooms?.length) inner = await interiorRenders(model, analysis.interior.rooms, focusBox, !!s.site, iterDir, "critic", s.name); } catch { /* 室内图失败不影响外观评论 */ }
+  let rt;
+  try { rt = getRuntime(CRITIC.agent); } catch (e: any) { return `评论员调用失败：${e.message}`; }
   const prompt = [
     `你是一位严格、直言不讳的建筑评论员，同时精通 Minecraft 建筑。下面是一个体素建筑的需求原文，以及它当前的渲染图。${s.maxIterations - s.iteration <= 1 ? "建造者只剩最后一次修改机会" : `建造者还有 ${s.maxIterations - s.iteration} 次修改机会（这是第 ${s.iteration} 轮评审）`}，你的意见要能直接照做。`,
     "", "【需求】", s.prompt, "",
-    `请用 Read 工具查看这些图片：${imgs.filter(existsSync).join("、")}（前两张为东南、西北方向的成品透视，第三张为正/侧/顶正交 + 透视四视图，刻度为方块坐标，+x 东、+z 南）。`,
+    `请用${rt.readTool}查看这些图片：${imgs.filter(existsSync).join("、")}（前两张为东南、西北方向的成品透视，第三张为正/侧/顶正交 + 透视四视图，刻度为方块坐标，+x 东、+z 南）。`,
     details.length ? `特写图：${details.join("、")}（作品较大，整体图上细节太小；这几张是局部近景，细节与材质以它们为准）。` : "",
     inner.length ? `室内图：${inner.join("、")}（分层平面剖切，标了房间名；沿长轴的纵剖面；剖切透视）。室内也要评：分区是否合理、动线是否通、陈设能否看出房间用途、光线。` : "",
     build?.districts ? `\n【分区细节统计】${build.districts.map((d: any) => `${d.name}：${d.blocks} 块、${d.kinds} 种方块、细节形状占 ${Math.round(d.detail * 100)}%`).join("；")}。大作品容易每个区都只有体块：逐区看一眼，点名最单薄的那个区，并给它 2 条具体加细节的做法。` : "",
@@ -311,14 +315,8 @@ async function critique(s: RunState): Promise<string> {
     ...(s.site ? ["场地是给定的：不要评价或抱怨场地本身（坡度缓急、高差大小、位置、地貌是否有戏剧性）；只评价建筑如何利用并衔接这块地形——基础怎么落地、挖填与过渡是否自然、有无悬空、树木是否被切成半截、台阶/挡土墙/水边如何收口。"] : []),
     "简洁，总共不超过 400 字。",
   ].join("\n");
-  const out = await new Promise<string>(res => {
-    const p = spawn(process.env.VOXELCRAFT_CLAUDE ?? "claude", ["-p", prompt, "--allowedTools", "Read", "--max-turns", "8", "--output-format", "text"], { cwd: iterDir, stdio: ["ignore", "pipe", "pipe"] });
-    let o = "", e = "";
-    p.stdout.on("data", d => (o += d)); p.stderr.on("data", d => (e += d));
-    const t = setTimeout(() => p.kill("SIGKILL"), 6 * 60_000);
-    p.on("exit", code => { clearTimeout(t); res(code === 0 && o.trim() ? o.trim() : `评论员调用失败（退出码 ${code}）：${e.slice(-500)}`); });
-    p.on("error", err => { clearTimeout(t); res(`评论员调用失败：${err.message}`); });
-  });
+  const r = await startSession(rt, { role: "critic", prompt, cwd: iterDir, model: CRITIC.model, maxTurns: 8, timeoutMin: 6, readDirs: [dirname(iterDir)] }).done;
+  const out = r.code === 0 && r.text ? r.text : `评论员调用失败（${rt.id}，退出码 ${r.code}）：${(r.error ?? r.stats.error ?? r.stderr).slice(-500)}`;
   writeFileSync(join(iterDir, "critique.md"), out);
   return out;
 }

@@ -50,10 +50,12 @@ const until = async (id: string, ok: (j: any) => boolean) => {
 afterAll(() => { ctx.queue.shutdown(); ctx.server.close(); });
 
 describe("bridge", () => {
-  it("token 不对返回 401；health 报告 claude 登录状态", async () => {
+  it("token 不对返回 401；health 报告所选 harness（默认 claude）的登录状态", async () => {
     expect((await call("GET", "/health", undefined, "bad")).code).toBe(401);
     const h = await call("GET", "/health");
-    expect(h.body.claude).toEqual({ loggedIn: true, authMethod: "claude.ai" });
+    expect(h.body.agent).toBe("claude");
+    expect(h.body.ok).toBe(true);
+    expect(h.body.auth).toMatchObject({ loggedIn: true, authMethod: "claude.ai" });
   });
 
   it("设计任务：跑完拿到蓝图路径、原点、预览与评论；API key 被去掉，不给 Bash", async () => {

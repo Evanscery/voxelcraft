@@ -1,6 +1,7 @@
-// 桥接任务队列：游戏 mod 提交「设计 / 修改」任务 → 串行起 `claude -p` 会话跑现有 MCP 流程（voxel_start → build ×2 → finish）。
+// 桥接任务队列：游戏 mod 提交「设计 / 修改」任务 → 串行起一个 agent 会话（claude -p / agy -p …，见 src/agents）跑现有 MCP 流程（voxel_start → build ×2 → finish）。
 // 订阅有速率限制，所以同一时间只跑一个任务；任务状态落盘在 <root>/jobs.json，重启后仍可查询（运行中的任务记为失败）。
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { getRuntime, startSession, voxelTool, type AgentRuntime } from "../agents/index.js";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -31,7 +32,13 @@ export interface QueueOpts {
   root: string;
   /** 插件根目录（含 .claude-plugin、.mcp.json、skills、dist） */
   pluginDir: string;
+  /** harness：claude（默认）/ agy …；可执行文件路径（空 = 该 harness 的环境变量或默认命令） */
+  agent?: string;
+  bin?: string;
+  /** 旧名：claude 的路径（等同 bin） */
   claude?: string;
+  model?: string;
+  effort?: string;
   maxTurns?: number;
   timeoutMin?: number;
 }
@@ -43,7 +50,9 @@ export class JobQueue {
   private child: ChildProcess | null = null;
   private running: string | null = null;
   private seq = 0;
+  readonly rt: AgentRuntime;
   constructor(readonly o: QueueOpts) {
+    this.rt = getRuntime(o.agent);
     mkdirSync(o.root, { recursive: true });
     const p = join(o.root, "jobs.json");
     if (existsSync(p)) {
@@ -92,48 +101,38 @@ export class JobQueue {
     this.running = j.id;
     j.status = "running"; j.phase = "start"; j.started = Date.now(); this.save();
     const dir = this.dir(j); mkdirSync(dir, { recursive: true });
-    const env: NodeJS.ProcessEnv = { ...process.env, VOXELCRAFT_RUNS: dir, VOXELCRAFT_CRITIQUE: "1" };
-    // 走 Claude 订阅：环境里的 API key 会让 claude 改用按量计费的 API
-    delete env.ANTHROPIC_API_KEY;
-    const args = ["-p", "--plugin-dir", this.o.pluginDir, "--max-turns", String(this.o.maxTurns ?? 60),
-      // 不给 Bash；Write/Edit 由 acceptEdits 放行，且只限任务目录（cwd，脚本也在这里）
-      "--permission-mode", "acceptEdits", "--allowedTools", "Read", "Skill", "ToolSearch", "mcp__plugin_voxelcraft_voxelcraft",
-      "--output-format", "stream-json", "--verbose"];
-    const p = spawn(this.o.claude ?? process.env.VOXELCRAFT_CLAUDE ?? "claude", args, { cwd: dir, env, stdio: ["pipe", "pipe", "pipe"], shell: process.platform === "win32" });
-    this.child = p;
-    // 提示走 stdin：Windows 上 claude 可能是 .cmd，要经 shell，多行中文放在参数里会被拆坏
-    p.stdin!.on("error", () => {}); p.stdin!.end(this.prompt(j));
-    let buf = "", err = "";
     const log = join(dir, "transcript.jsonl");
     writeFileSync(log, "");
-    p.stdout!.on("data", d => {
-      buf += d;
-      let nl: number;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+    const sess = startSession(this.rt, {
+      role: "builder", prompt: this.prompt(j), cwd: dir, pluginRoot: this.o.pluginDir, access: "safe",
+      model: this.o.model, effort: this.o.effort, maxTurns: this.o.maxTurns ?? 60, timeoutMin: this.o.timeoutMin ?? 45,
+      env: { VOXELCRAFT_RUNS: dir, VOXELCRAFT_CRITIQUE: "1", VOXELCRAFT_AGENT: this.rt.id, ...(this.o.model ? { VOXELCRAFT_CRITIC_MODEL: this.o.model } : {}) },
+    }, {
+      bin: this.o.bin ?? this.o.claude,
+      onLine: line => {
         writeFileSync(log, line + "\n", { flag: "a" });
-        const ph = phaseOf(line);
-        if (ph && j.status === "running") { j.phase = ph; this.save(); }
-      }
+        const ph = phaseOf(line, this.rt);
+        if (ph && j.status === "running" && ph !== j.phase) { j.phase = ph; this.save(); }
+      },
     });
-    p.stderr!.on("data", d => (err = (err + d).slice(-2000)));
-    const timer = setTimeout(() => p.kill("SIGKILL"), (this.o.timeoutMin ?? 45) * 60_000);
-    const done = (code: number | null, why?: string) => {
-      clearTimeout(timer);
+    this.child = sess.child;
+    sess.done.then(r => {
       this.child = null; this.running = null;
       if (j.status === "running") {
         const run = findRun(dir);
         j.runDir = run;
-        const r = run && collectResult(run);
-        if (r) { j.status = "done"; j.phase = "done"; j.result = r; }
-        else { j.status = "failed"; j.phase = "failed"; j.error = why ?? `builder 未完成 finish（退出码 ${code}）${err ? "：" + err.slice(-300) : ""}`; }
+        const res = run && collectResult(run);
+        if (res) { j.status = "done"; j.phase = "done"; j.result = res; }
+        else {
+          j.status = "failed"; j.phase = "failed";
+          const why = r.error ?? r.stats.error ?? r.stderr;
+          j.error = r.error ?? `builder 未完成 finish（${this.rt.id}，退出码 ${r.code}）${why ? "：" + why.slice(-300) : ""}`;
+        }
         j.ended = Date.now();
       }
       this.save();
       this.pump();
-    };
-    p.on("exit", code => done(code));
-    p.on("error", e => done(null, `无法启动 claude：${e.message}`));
+    });
   }
 
   /** 给 builder 的提示：设计任务与 bench 相同的格式；修改任务在父任务的最终脚本上做一次增量修改 */
@@ -155,15 +154,11 @@ export class JobQueue {
   }
 }
 
-/** stream-json 一行 → 当前阶段（看 builder 正在调用哪个 voxel_* 工具） */
-export function phaseOf(line: string): string | null {
-  let m: any;
-  try { m = JSON.parse(line); } catch { return null; }
-  if (m.type !== "assistant") return null;
-  for (const c of m.message?.content ?? []) {
-    if (c.type !== "tool_use") continue;
-    const t = String(c.name).split("__").pop()!;
-    if (TOOL_PHASE[t]) return TOOL_PHASE[t];
+/** stream-json 一行 → 当前阶段（看 builder 正在调用哪个 voxel_* 工具；格式由 harness 解析） */
+export function phaseOf(line: string, rt: AgentRuntime = getRuntime("claude")): string | null {
+  for (const c of rt.toolCalls(line)) {
+    const t = voxelTool(c.name);
+    if (t && TOOL_PHASE[t]) return TOOL_PHASE[t];
   }
   return null;
 }

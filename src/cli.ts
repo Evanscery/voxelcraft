@@ -4,6 +4,8 @@
 //   node dist/cli.js scan <worldDir|blueprint> <out.scan.json.gz> [rect] [name]   游戏扫描 → scan@1
 //   node dist/cli.js export <runDir|export.json> <outDir> [base]  导出蓝图（litematic/schem/nbt/blueprint）
 //   node dist/cli.js textures                            下载原版贴图
+//   node dist/cli.js agent <builder|judge|critic> …      用所选 harness 起一个无头会话（bench 用，见 src/agents/run-cli.ts）
+//   node dist/cli.js serve / doctor                      mod 桥接 / 桥接自检（harness：--agent 或 VOXELCRAFT_AGENT）
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { runScript } from "./runner/sandbox.js";
 import { closeBrowser, focusFor, render } from "./render/headless.js";
@@ -82,7 +84,9 @@ if (cmd === "build") {
   if (!token) { console.error("需要 --token 或 VOXELCRAFT_TOKEN"); process.exit(2); }
   const pluginDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   const root = resolve(flag("root") ?? join(process.cwd(), "voxelcraft-jobs"));
-  const { queue, port } = await serve({ token, port: Number(flag("port") ?? 0), root, pluginDir, maxTurns: Number(flag("max-turns") ?? 60), timeoutMin: Number(flag("timeout-min") ?? 45) },
+  const { queue, port } = await serve({ token, port: Number(flag("port") ?? 0), root, pluginDir,
+    agent: flag("agent") || process.env.VOXELCRAFT_AGENT, bin: flag("bin") || undefined, model: flag("model") || process.env.VOXELCRAFT_MODEL || undefined, effort: flag("effort") || process.env.VOXELCRAFT_EFFORT || undefined,
+    maxTurns: Number(flag("max-turns") ?? 60), timeoutMin: Number(flag("timeout-min") ?? 45) },
     () => ({ textures: hasVanillaTextures() }));
   console.log(`READY port=${port}`);
   // 贴图第一次用时才下载（约 30 MB）；预先在后台拉好，第一个任务就不用等
@@ -91,22 +95,25 @@ if (cmd === "build") {
   process.stdin.on("end", quit); process.stdin.on("close", quit); process.stdin.resume();
   process.on("SIGTERM", quit); process.on("SIGINT", quit);
 } else if (cmd === "doctor") {
-  // 桥接自检：node、claude 登录（订阅）、贴图、无头浏览器
-  const { execFileSync } = await import("node:child_process");
+  // 桥接自检：node、所选 harness 的登录（不调用模型）、贴图、无头浏览器
   const { hasVanillaTextures } = await import("./textures/fetch-vanilla.js");
-  const { existsSync } = await import("node:fs");
+  const { getRuntime, binOf } = await import("./agents/index.js");
   const checks: [string, boolean, string][] = [];
   checks.push(["node ≥ 20", Number(process.versions.node.split(".")[0]) >= 20, process.versions.node]);
+  const args = process.argv.slice(3), agentFlag = args.includes("--agent") ? args[args.indexOf("--agent") + 1] : undefined;
   try {
-    const j = JSON.parse(execFileSync(process.env.VOXELCRAFT_CLAUDE ?? "claude", ["auth", "status"], { encoding: "utf8", shell: process.platform === "win32" }));
-    checks.push(["claude 已登录", !!j.loggedIn, `${j.authMethod ?? "?"}${j.authMethod === "claude.ai" ? "（订阅）" : ""}`]);
-  } catch (e: any) { checks.push(["claude 已登录", false, `找不到 claude 或未登录：${e.message.split("\n")[0]}`]); }
+    const rt = getRuntime(agentFlag), au = await rt.auth(binOf(rt));
+    checks.push([`${rt.label}（${rt.id}）已登录`, au.loggedIn, au.detail]);
+  } catch (e: any) { checks.push(["agent harness", false, e.message]); }
   if (process.env.ANTHROPIC_API_KEY) checks.push(["未设 ANTHROPIC_API_KEY", true, "环境里有 API key；桥接会在子进程里去掉它，强制走订阅"]);
   checks.push(["原版贴图", hasVanillaTextures(), hasVanillaTextures() ? "已缓存" : "首次渲染时自动下载"]);
   try { const { probeBrowser } = await import("./render/headless.js"); checks.push(["无头浏览器", true, await probeBrowser()]); }
   catch (e: any) { checks.push(["无头浏览器", false, `${e.message.split("\n")[0]}（npx playwright-core install chromium-headless-shell）`]); }
   for (const [n, ok, d] of checks) console.log(`${ok ? "✓" : "✗"} ${n}  ${d}`);
   process.exit(checks.every(c => c[1] || c[0] === "原版贴图") ? 0 : 1);
+} else if (cmd === "agent") {
+  const { agentCli } = await import("./agents/run-cli.js");
+  try { process.exit(await agentCli(process.argv.slice(3))); } catch (e: any) { console.error(e.message); process.exit(2); }
 } else {
-  console.log("usage: cli.js build|render|textures ...");
+  console.log("usage: cli.js build|render|scan|export|textures|agent|serve|doctor ...");
 }

@@ -11,10 +11,11 @@ const run = readdirSync(out).filter(d => d.startsWith(`${task.name}-`)).map(d =>
 
 // 各评委的 JSON；每项取中位数（3 位评委时抗离群），strengths/weaknesses 取总分居中的那位
 const judges = [];
-for (const f of ["judge.json", ...Array.from({ length: 9 }, (_, i) => `judge-${i + 1}.json`)]) {
+// 评委回复：judge-k.txt（归一化正文，任意 harness）；旧运行是 claude 的 judge-k.json（{result}）
+const judgeText = f => { const t = read(join(out, `${f}.txt`)); if (t != null) return t; const j = read(join(out, `${f}.json`)); try { return JSON.parse(j).result; } catch { return null; } };
+for (const f of ["judge", ...Array.from({ length: 9 }, (_, i) => `judge-${i + 1}`)]) {
   try {
-    const j = JSON.parse(read(join(out, f)));
-    const blocks = [...String(j.result).matchAll(/```json\s*([\s\S]*?)```/g)];
+    const blocks = [...String(judgeText(f)).matchAll(/```json\s*([\s\S]*?)```/g)];
     judges.push(JSON.parse(blocks[blocks.length - 1][1]));
   } catch { /* 该评委没有有效评分 */ }
 }
@@ -30,16 +31,22 @@ if (judges.length) {
   judge = { ...mid, strengths, weaknesses, one_lines: judges.map(j => j.one_line).filter(Boolean), ...Object.fromEntries(KEYS.map(k => [k, +median(judges.map(j => +j[k] || 0)).toFixed(1)])), n: judges.length, each: judges.map(j => j.total) };
 }
 
-let session = {};
-for (const line of (read(join(out, "transcript.jsonl")) ?? "").split("\n")) {
-  if (!line.includes('"type":"result"')) continue;
-  try { const r = JSON.parse(line); session = { turns: r.num_turns, cost_usd: r.total_cost_usd, minutes: +(r.duration_ms / 60000).toFixed(1), stop: r.subtype }; } catch {}
+// 会话统计：session.json（src/agents 归一化，任意 harness）；旧运行从 claude 的 transcript 里解析
+let session = {}, tools = {};
+const sj = read(join(out, "session.json"));
+if (sj) {
+  const j = JSON.parse(sj);
+  session = { agent: j.agent, model: j.model, effort: j.effort, turns: j.turns, cost_usd: j.cost_usd, tokens: j.tokens, minutes: j.minutes, stop: j.stop, error: j.error };
+  tools = j.tools ?? {};
+} else {
+  for (const line of (read(join(out, "transcript.jsonl")) ?? "").split("\n")) {
+    if (line.includes('"type":"result"')) try { const r = JSON.parse(line); session = { agent: "claude", turns: r.num_turns, cost_usd: r.total_cost_usd, minutes: +(r.duration_ms / 60000).toFixed(1), stop: r.subtype }; } catch {}
+    // builder 调用各工具的次数（看是否用了 critique / materials 等）
+    for (const m of line.matchAll(/"name":"mcp__[^"]*?__(voxel_\w+)"/g)) tools[m[1]] = (tools[m[1]] ?? 0) + 1;
+  }
 }
-// builder 调用各工具的次数（看是否用了 critique / materials 等）
-const tools = {};
-for (const line of (read(join(out, "transcript.jsonl")) ?? "").split("\n")) {
-  for (const m of line.matchAll(/"name":"mcp__[^"]*?__(voxel_\w+)"/g)) tools[m[1]] = (tools[m[1]] ?? 0) + 1;
-}
+// 费用：harness 给出美元时显示美元，否则显示 token 数
+const costText = s => (s.cost_usd != null ? `$${s.cost_usd.toFixed(2)}` : s.tokens?.total != null ? `${Math.round(s.tokens.total / 1000)}k tok` : "?");
 
 let result = null, auto = null, site = null;
 if (run) {
@@ -70,8 +77,8 @@ if (!readFileSync(hist, "utf8").includes(`## ${basename(out)}\n`)) appendFileSyn
 - **主要问题**：${(judge?.weaknesses ?? []).slice(0, 5).join("；") || "-"}
 - **参考分**：${s}
 - **自动指标**：${auto ? `方块 ${auto.blocks}，建筑 ${auto.building?.join("×")}，悬空 ${auto.floating}，柱 ${auto.pillars}（未落地 ${auto.ungrounded}），issues ${auto.issues}${auto.fluids ? `，液体 ${auto.fluids.built} 格（漏点 ${auto.fluids.leaks}、挖穿岸 ${auto.fluids.breaches}）` : ""}` : "-"}${siteLine}
-- **过程**：迭代 ${result?.iterations ?? "-"}，脚本失败 ${result?.failures ?? "-"}，自评 ${result?.self_score ?? "-"}，${session.turns ?? "?"} 轮 / ${session.minutes ?? "?"} 分钟 / $${session.cost_usd?.toFixed?.(2) ?? "?"}；工具 ${Object.entries(tools).map(([k, v]) => `${k.replace("voxel_", "")}×${v}`).join(" ") || "-"}
+- **过程**：迭代 ${result?.iterations ?? "-"}，脚本失败 ${result?.failures ?? "-"}，自评 ${result?.self_score ?? "-"}，${session.agent && session.agent !== "claude" ? `${session.agent}${session.model ? " " + session.model : ""}，` : ""}${session.turns ?? "?"} 轮 / ${session.minutes ?? "?"} 分钟 / ${costText(session)}${session.error ? `（中断：${session.error}）` : ""}；工具 ${Object.entries(tools).map(([k, v]) => `${k.replace("voxel_", "")}×${v}`).join(" ") || "-"}
 - **builder 自述**：${result?.summary ?? "-"}
 ${run && existsSync(join(run, "final.jpg")) ? `\n![final](${rel(join(run, "final.jpg"))})\n` : ""}`);
 // 只打印一行（完整数据在 summary.json），避免把大段 JSON 回传给调用方
-console.log(`SCORE ${taskId} ${tag} total=${judge?.total ?? "-"} ${Object.keys(task.keys).map(k => `${k}=${judge?.[k] ?? "-"}`).join(" ")} judges=${judge?.each?.join("/") ?? "-"} iter=${result?.iterations ?? "-"} cost=$${session.cost_usd?.toFixed?.(2) ?? "?"} min=${session.minutes ?? "?"} dir=${relative(root, out)}`);
+console.log(`SCORE ${taskId} ${tag} total=${judge?.total ?? "-"} ${Object.keys(task.keys).map(k => `${k}=${judge?.[k] ?? "-"}`).join(" ")} judges=${judge?.each?.join("/") ?? "-"} iter=${result?.iterations ?? "-"} agent=${session.agent ?? "claude"} cost=${costText(session)} min=${session.minutes ?? "?"} dir=${relative(root, out)}`);

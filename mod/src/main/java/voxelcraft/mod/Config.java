@@ -9,6 +9,10 @@ public final class Config {
     public static final ModConfigSpec.ConfigValue<String> BRIDGE_DIR;
     public static final ModConfigSpec.ConfigValue<String> NODE_PATH;
     public static final ModConfigSpec.ConfigValue<String> CLAUDE_PATH;
+    public static final ModConfigSpec.ConfigValue<String> AGENT;
+    public static final ModConfigSpec.ConfigValue<String> AGENT_PATH;
+    public static final ModConfigSpec.ConfigValue<String> MODEL;
+    public static final ModConfigSpec.ConfigValue<String> EFFORT;
     public static final ModConfigSpec.IntValue PERMISSION_LEVEL;
     public static final ModConfigSpec.IntValue MAX_SCAN_VOLUME;
     public static final ModConfigSpec.IntValue SCAN_PER_TICK;
@@ -25,6 +29,11 @@ public final class Config {
         BRIDGE_AUTOSTART = b.comment("Start the local Node bridge (voxelcraft serve) together with the server").define("autostart", true);
         BRIDGE_DIR = b.comment("Bridge install dir (contains dist/cli.js). Empty = <gameDir>/voxelcraft/bridge").define("dir", "");
         NODE_PATH = b.comment("Node.js executable (>= 20)").define("node", "node");
+        AGENT = b.comment("Agent harness that runs the AI designer: 'claude' (Claude Code, Claude subscription) or 'agy' (Google Antigravity CLI, Gemini models). The bridge's src/agents can add more")
+                .define("agent", "claude");
+        AGENT_PATH = b.comment("Executable of the selected harness. Empty = 'claude' / 'agy' on PATH (for claude the 'claude' key below is also honoured)").define("agentPath", "");
+        MODEL = b.comment("Model for design jobs, passed as --model (a Claude model id, or an agy model such as gemini-4-neon-high). Empty = the harness default").define("model", "");
+        EFFORT = b.comment("Reasoning effort passed as --effort (low|medium|high|xhigh|max). Empty = the harness default").define("effort", "");
         CLAUDE_PATH = b.comment("Claude Code executable; it must be logged in with a Claude subscription (claude auth login). Empty = 'claude' on PATH").define("claude", "");
         MAX_TURNS = b.comment("Max agent turns per design job").defineInRange("maxTurns", 60, 10, 200);
         TIMEOUT_MIN = b.comment("Wall-clock limit per design job, minutes").defineInRange("timeoutMinutes", 45, 5, 180);
