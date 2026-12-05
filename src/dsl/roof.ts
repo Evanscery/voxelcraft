@@ -73,7 +73,13 @@ export function roofMaterial(b: Builder & { validatorKnows(n: string): boolean }
   if (m && typeof m === "object") return m;
   const fam = PRESETS[m ?? ""] ?? m ?? "dark_oak";
   const full = [`${fam}_planks`, `${fam}s`, fam, `${fam}_block`].find(n => b.validatorKnows(n)) ?? `${fam}_planks`;
-  return { stairs: `${fam}_stairs`, slab: `${fam}_slab`, full };
+  // 楼梯/台阶的族名：spruce → spruce_stairs；bricks → brick_stairs；copper_block / waxed_copper_block → (waxed_)cut_copper_stairs
+  const stems = [fam, fam.replace(/_(block|planks)$/, ""), fam.replace(/s$/, ""), fam.replace(/_bricks$/, "_brick"), fam.replace(/_tiles$/, "_tile"),
+    fam.replace(/^((?:waxed_)?(?:exposed_|weathered_|oxidized_)?)copper(_block)?$/, "$1cut_copper")];
+  const pick = (form: string) => stems.map(st => `${st}_${form}`).find(n => b.validatorKnows(n));
+  const stairs = pick("stairs"), slab = pick("slab");
+  if (!stairs || !slab) b.warn(`屋顶材质 "${fam}" 没有对应的${!stairs ? "楼梯" : ""}${!stairs && !slab ? "和" : ""}${!slab ? "台阶" : ""}方块，改用石砖；请换一个有楼梯/台阶变体的材质，或传 {stairs, slab, full}`);
+  return { stairs: stairs ?? "stone_brick_stairs", slab: slab ?? "stone_brick_slab", full };
 }
 
 export function buildRoof(b: Builder & { validatorKnows(n: string): boolean }, o: RoofOptions) {

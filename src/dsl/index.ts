@@ -21,7 +21,9 @@ import { arch, arcade, battlements, buttress, chimney, column, dome, dormer, shi
 import { STYLES } from "./style.js";
 import { envelope, gear, hull, pipe, propeller, rope, type EnvelopeOptions, type GearOptions, type HullOptions, type PipeOptions, type PropellerOptions, type RopeOptions } from "./vehicle.js";
 import { focal, layout, prefab, variants, type LayoutOptions, type Prefab, type PrefabVariant } from "./layout.js";
-import { craft, engine, shaft, weigh, type EngineOptions, type ShaftOptions } from "./mech.js";
+import { aeroBlock, craft, engine, shaft, weigh, type EngineOptions, type ShaftOptions } from "./mech.js";
+import type { AeroRole } from "../mech/aero.js";
+import { gameCatalog, moddedBlocks } from "../core/game.js";
 import type { CraftConfig } from "../mech/parts.js";
 import { boat, fountain, moat, pier, pool, stream, well, type BoatOptions, type FountainOptions, type MoatOptions, type PierOptions, type PoolOptions, type StreamOptions, type WellOptions } from "./water.js";
 
@@ -152,6 +154,13 @@ export class Dsl extends Builder {
   craft<T>(cfg: CraftConfig, fn?: () => T) { return craft(this, cfg, fn); }
   /** 称重：到这一行为止（craft 回调里即这台机器）已放方块的质量 t、重心 com（局部坐标）、各气体所需囊内体积 need（m³） */
   weigh() { return weigh(this); }
+  /** Create Aeronautics：这局游戏里某个角色（assembler / levitite / burner / vent / envelope / propeller / bearing / sail / source / kinetic / helm / sensor）的真实方块 id */
+  aeroBlock(role: AeroRole, prefer?: string) { return aeroBlock(this, role, prefer); }
+  /** 这局游戏装的模组与可用的模组方块（按关键字过滤，最多 60 个）；没有游戏目录时为空 */
+  gameBlocks(query?: string) {
+    const c = gameCatalog();
+    return { mods: c?.mods.map(m => m.id) ?? [], blocks: moddedBlocks().filter(id => !query || id.includes(query)).slice(0, 60) };
+  }
 
   // ================================================================ 水景与液体
   /** 水池（fp 任意平面；natural 自然池塘）：池壁、池底、压顶，悬空处补到实地。fluid:"lava" 做岩浆池 */

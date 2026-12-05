@@ -17,7 +17,7 @@ public final class Config {
     public static final ModConfigSpec.IntValue MAX_SCAN_VOLUME;
     public static final ModConfigSpec.IntValue SCAN_PER_TICK;
     public static final ModConfigSpec.IntValue INSTANT_PER_TICK;
-    public static final ModConfigSpec.IntValue BUILDER_INTERVAL;
+    public static final ModConfigSpec.IntValue BUILDER_SPEED;
     public static final ModConfigSpec.IntValue BUILDER_RANGE;
     public static final ModConfigSpec.IntValue LINK_RADIUS;
     public static final ModConfigSpec.IntValue MAX_TURNS;
@@ -45,7 +45,8 @@ public final class Config {
         MAX_SCAN_VOLUME = b.comment("Largest area (blocks) one scan may cover").defineInRange("maxScanVolume", 4_000_000, 1_000, 64_000_000);
         SCAN_PER_TICK = b.comment("Blocks read per server tick while scanning").defineInRange("scanPerTick", 65_536, 1_024, 1_048_576);
         INSTANT_PER_TICK = b.comment("Blocks placed per tick by instant (creative) placement and undo").defineInRange("instantPerTick", 4_096, 64, 262_144);
-        BUILDER_INTERVAL = b.comment("Builder machine: ticks between two placed blocks (1 = 20 blocks/s)").defineInRange("builderInterval", 2, 1, 40);
+        BUILDER_SPEED = b.comment("Builder machine: blocks placed per second. 0 = automatic: scales with the design so any size finishes in about 3 minutes once all materials are there (at least 20/s, at most 400/s)")
+                .defineInRange("builderBlocksPerSecond", 0, 0, 2000);
         BUILDER_RANGE = b.comment("Builder machine: max distance from the machine to any blueprint block").defineInRange("builderRange", 160, 16, 512);
         LINK_RADIUS = b.comment("Builder machine: max distance to a linked container").defineInRange("linkRadius", 16, 1, 64);
         b.pop();

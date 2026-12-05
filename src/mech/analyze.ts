@@ -5,6 +5,7 @@ import { unkey, type VoxelWorld } from "../core/world.js";
 import { DIR_VEC, OPPOSITE, CW, type Dir } from "../core/state.js";
 import { blockMass, massClass, type MassGrade } from "./mass.js";
 import { GAS_LIFT, type CraftConfig, type CraftKind, type MechPart } from "./parts.js";
+import { analyzeAero, wantsAero } from "./aero.js";
 
 export interface MechIssue { type: string; message: string; samples?: [number, number, number][] }
 export interface MechRoom { name: string; use: string; rect: [[number, number], [number, number]]; y: number; height: number }
@@ -303,6 +304,14 @@ export function analyzeCraft(inp: MechInput, only?: string[]) {
     mass: { total: 0, com: [0, 0, 0], byClass: {} }, report: { kind: inp.craft.kind, name: inp.craft.name, facing, lengthM: cells.length ? hi - lo + 1 : 0 },
     issues: [], vertKg: 0, length: cells.length ? hi - lo + 1 : 0,
   };
+  // Create Aeronautics：整套换成游戏真实规则（质量、levitite / 热气囊、螺旋桨、组装）；舵面检查仍用通用模块
+  if (inp.craft.kind === "airship" && wantsAero(inp.craft)) {
+    try {
+      const a = analyzeAero({ world: inp.world, craft: inp.craft, cells, facing });
+      Object.assign(ctx.report, a.report); ctx.issues.push(...a.issues);
+    } catch (e: any) { ctx.issues.push({ type: "mech_error", message: `Aeronautics 分析出错：${e?.message ?? e}` }); }
+    return { report: ctx.report, issues: ctx.issues };
+  }
   for (const m of MECH_MODULES) {
     if (!m.kinds.includes(ctx.kind) || (only && !only.includes(m.id))) continue;
     try { m.run(ctx); } catch (e: any) { ctx.issues.push({ type: "mech_error", message: `机械分析模块 ${m.id} 出错：${e?.message ?? e}` }); }

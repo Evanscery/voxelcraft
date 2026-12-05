@@ -34,6 +34,15 @@
 3. 在 `test/agents.test.ts` 里用一个假可执行文件（node 脚本，模拟该 CLI 的输出格式）测参数、解析和 bench 入口，不调用真实模型。
 4. 如果要在 mod 里用，`bridge.agent` 直接填新的 id 即可，Java 端不用改。
 
+## 启动进程（Windows）
+所有 harness 都经 `src/agents/util.ts` 的 `launch` 启动，从不使用 `shell: true`，也不拼命令字符串：
+- 裸命令名（`claude`、`agy`）按 `PATH` 加 `PATHEXT` 查找。
+- 找到 `.exe` 就直接启动，参数原样传入，路径里有空格（例如游戏目录）也没关系。
+- 找到 `.cmd` / `.bat` 时，用 `cmd.exe /d /s /c "…"` 加 `windowsVerbatimArguments` 启动：每个参数按 CommandLineToArgvW 规则加引号，cmd 元字符 `( ) % ! ^ " < > & |` 等用 `^` 转义两次（`.cmd` 里的 `%*` 会再解析一遍）。
+- 提示不走命令行：claude 经 stdin 传入。agy 经 cmd 启动时（换行过不了 cmd），提示写到工作目录的 `.voxelcraft-prompt.md`，命令行只放一句「读这个文件」。
+- 登录检查（`auth`）同样走 `execLaunch`。
+测试见 `test/agents.test.ts` 的「Windows 启动方式」。
+
 ## 已知限制
 - agy 没有 `--max-turns`，只能靠 `--print-timeout` 和墙钟限制。agy 不报美元费用，HISTORY 里改为显示 token 数。
 - agy 会同时加载用户全局的 `~/.gemini/config` 插件和规则。为了 bench 可比，跑 bench 前最好禁用与任务无关的全局插件。

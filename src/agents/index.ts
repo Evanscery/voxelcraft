@@ -5,10 +5,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { agy } from "./agy.js";
 import { claude } from "./claude.js";
 import type { AgentRuntime, RunSpec, SessionStats } from "./types.js";
-import { voxelTool } from "./util.js";
+import { launch, voxelTool } from "./util.js";
 
 export type { AgentRuntime, RunSpec, SessionStats, Role, ToolCall, AuthStatus } from "./types.js";
-export { voxelTool } from "./util.js";
+export { launch, voxelTool } from "./util.js";
 
 export const RUNTIMES: Record<string, AgentRuntime> = { claude, agy };
 
@@ -33,7 +33,8 @@ export interface Session {
 export function startSession(rt: AgentRuntime, spec: RunSpec, o: { bin?: string; onLine?: (line: string) => void } = {}): Session {
   rt.prepare?.(spec);
   const inv = rt.invocation(spec, binOf(rt, o.bin));
-  const child = spawn(inv.bin, inv.args, { cwd: spec.cwd, env: inv.env, stdio: ["pipe", "pipe", "pipe"], shell: inv.shell });
+  const l = launch(inv.bin, inv.args, inv.env);
+  const child = spawn(l.file, l.args, { cwd: spec.cwd, env: inv.env, stdio: ["pipe", "pipe", "pipe"], windowsVerbatimArguments: l.verbatim, windowsHide: true });
   child.stdin!.on("error", () => {});
   child.stdin!.end(inv.stdin ?? "");
   let out = "", err = "", buf = "";

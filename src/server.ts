@@ -16,6 +16,9 @@ import { paletteModel, searchMaterials } from "./core/materials.js";
 import { runScript } from "./runner/sandbox.js";
 import { writeViewer } from "./viewer/viewer.js";
 import { loadSite, siteSummary, builtinSite } from "./site/site.js";
+import { activateGameCatalog } from "./core/game-load.js";
+import { gameCatalog, moddedBlocks } from "./core/game.js";
+import { aeroAvailable, aeroCatalog } from "./mech/aero.js";
 import { writeAll } from "./blueprint/export.js";
 import { fileURLToPath } from "node:url";
 
@@ -156,6 +159,14 @@ server.registerTool("voxel_start", {
   if (sitePath) {
     const data = loadSite(sitePath), sum = siteSummary(data);
     content.push(text({ site: sum }));
+    const cat = activateGameCatalog(data.source.catalog);
+    if (cat) {
+      const g = gameCatalog()!, mods = g.mods.map(m => m.id).filter(m => !["minecraft", "neoforge", "voxelcraft"].includes(m));
+      const aero = aeroAvailable() ? aeroCatalog() : null;
+      content.push(text({ game: { mc: g.mc, mods, moddedBlocks: moddedBlocks().length, physics: g.physics,
+        note: "这局游戏的模组方块可以直接用（写全 id，如 ns:block）；b.gameBlocks(关键字) 列出可用 id。",
+        ...(aero ? { aeronautics: { roles: aero, note: "装了 Create Aeronautics：飞艇按游戏真实规则核算（Read aeronautics.md）。用 b.aeroBlock(角色) 取 id" } } : {}) } }));
+    }
     try {
       const img = await renderBrief({ size: data.size, ground: data.ground, water: data.water, trees: data.trees, flat: sum.flatCandidates, title: data.name });
       writeFileSync(join(runDir(id), "site-brief.jpg"), img);
@@ -305,7 +316,9 @@ async function critique(s: RunState): Promise<string> {
     details.length ? `特写图：${details.join("、")}（作品较大，整体图上细节太小；这几张是局部近景，细节与材质以它们为准）。` : "",
     inner.length ? `室内图：${inner.join("、")}（分层平面剖切，标了房间名；沿长轴的纵剖面；剖切透视）。室内也要评：分区是否合理、动线是否通、陈设能否看出房间用途、光线。` : "",
     build?.districts ? `\n【分区细节统计】${build.districts.map((d: any) => `${d.name}：${d.blocks} 块、${d.kinds} 种方块、细节形状占 ${Math.round(d.detail * 100)}%`).join("；")}。大作品容易每个区都只有体块：逐区看一眼，点名最单薄的那个区，并给它 2 条具体加细节的做法。` : "",
-    analysis?.mech ? `\n【机械自动分析】${JSON.stringify({ mass: analysis.mech.mass, lift: analysis.mech.lift, hydro: analysis.mech.hydro, balance: analysis.mech.balance, vmaxKmh: analysis.mech.propulsion?.vmaxKmh, control: analysis.mech.control })}（1 格 = 1 m。数值问题已直接告诉建造者；你只评它看起来是否可信：气囊与吊舱的比例、推进器与尾翼的位置、动力从哪来、重物挂在哪）` : "",
+    analysis?.mech ? `\n【机械自动分析】${JSON.stringify(analysis.mech.physics === "aeronautics"
+      ? { physics: "Create Aeronautics", mass: analysis.mech.mass, lift: analysis.mech.lift, levitite: analysis.mech.levitite, balloons: analysis.mech.balloons, propulsion: analysis.mech.propulsion, parts: analysis.mech.parts }
+      : { mass: analysis.mech.mass, lift: analysis.mech.lift, hydro: analysis.mech.hydro, balance: analysis.mech.balance, vmaxKmh: analysis.mech.propulsion?.vmaxKmh, control: analysis.mech.control })}（1 格 = 1 m。数值问题已直接告诉建造者；你只评它看起来是否可信：气囊与吊舱的比例、推进器与尾翼的位置、动力从哪来、重物挂在哪）` : "",
     metrics ? `\n【地形融合自动指标】${JSON.stringify({ ...metrics, ops: undefined })}（cut/fill 为挖填方块数，trees.partial 为被切成半截的树）` : "",
     "", "只根据图像评价（不要看任何代码或其他文件）。输出：",
     "1. 做得好的 2–3 点（修改时要保住的）。",
@@ -413,7 +426,13 @@ server.registerTool("voxel_finish", {
     } catch (e: any) { content.push(text(`蓝图导出失败: ${e.message}`)); }
   }
   s.finished = true; save(s);
-  writeFileSync(join(dir, "result.json"), JSON.stringify({ id: s.id, summary, self_score, iterations: s.iteration, failures: s.failures, history: s.history, blocks: model.count }, null, 1));
+  // Create Aeronautics：放出来之后玩家要自己上胶、组装（AI 做不了），写进蓝图说明
+  let finalSummary = summary;
+  try {
+    const mech = existsSync(lastBuild) ? JSON.parse(readFileSync(lastBuild, "utf8")).analysis?.mech : undefined;
+    if (mech?.physics === "aeronautics") finalSummary += `【组装】放好后给整艘船上胶（面或棱相接的部分都要粘上），再用物理组装器组装。核算：质量 ${mech.mass?.kpg} kpg，${mech.lift?.canFly ? "能离地" : "升力不足"}${mech.altitude?.equilibriumY ? `，平衡高度约 y${mech.altitude.equilibriumY}` : ""}。`;
+  } catch { /* 可选 */ }
+  writeFileSync(join(dir, "result.json"), JSON.stringify({ id: s.id, summary: finalSummary, self_score, iterations: s.iteration, failures: s.failures, history: s.history, blocks: model.count }, null, 1));
   content.unshift(text({ finished: true, final_image: join(dir, "final.jpg"), viewer: join(dir, "viewer.html"), blueprints: blueprints && { dir, ...blueprints }, iterations_used: s.iteration, history: s.history }));
   return { content };
 });

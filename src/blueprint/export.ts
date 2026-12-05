@@ -8,10 +8,14 @@ import { AIR, DATA_VERSION_1_21_1, paletteId, type Volume } from "../scan/format
 import { FORMATS, type WriteOpts } from "./registry.js";
 
 /** child 写出的 export.json：diff 方块（ModelData，空气 = 需要挖开）+ 世界原点偏移 */
-export interface ExportData { model: ModelData; worldOffset: [number, number, number]; name?: string }
+export interface ExportData {
+  model: ModelData; worldOffset: [number, number, number]; name?: string;
+  /** 扫描框（模型坐标，含两端）：蓝图范围至少覆盖它，原点 = 选区角，游戏里的虚影与选区对齐 */
+  box?: { min: [number, number, number]; max: [number, number, number] };
+}
 
 /** 建造后的世界 vs 场地原始方块 → diff */
-export function diffExport(now: VoxelWorld, orig: VoxelWorld | null, worldOffset: [number, number, number] = [0, 0, 0], entities?: ModelData["entities"]): ExportData {
+export function diffExport(now: VoxelWorld, orig: VoxelWorld | null, worldOffset: [number, number, number] = [0, 0, 0], entities?: ModelData["entities"], box?: ExportData["box"]): ExportData {
   const w = new VoxelWorld();
   for (const [k, id] of now.blocks) {
     const s = now.palette[id], o = orig?.blocks.get(k);
@@ -21,14 +25,15 @@ export function diffExport(now: VoxelWorld, orig: VoxelWorld | null, worldOffset
   if (orig) for (const k of orig.blocks.keys()) if (!now.blocks.has(k)) { const [x, y, z] = unkey(k); w.set(x, y, z, AIR); }
   const model = w.toModel();
   if (entities?.length) model.entities = entities;
-  return { model, worldOffset };
+  return { model, worldOffset, ...(box ? { box } : {}) };
 }
 
 /** diff（或整个模型）→ 稠密 Volume；withKeep 时未出现在 diff 中的格标 keep */
 export function exportVolume(e: ExportData, name = e.name ?? "voxelcraft", withKeep = true): Volume {
   const w = VoxelWorld.fromModel(e.model);
   const ents = e.model.entities ?? [];
-  const b = w.bounds() ?? { min: [0, 0, 0] as [number, number, number], max: [0, 0, 0] as [number, number, number] };
+  const b = w.bounds() ?? (e.box ? { min: [...e.box.min] as [number, number, number], max: [...e.box.max] as [number, number, number] } : { min: [0, 0, 0] as [number, number, number], max: [0, 0, 0] as [number, number, number] });
+  if (e.box) for (let i = 0; i < 3; i++) { b.min[i] = Math.min(b.min[i], e.box.min[i]); b.max[i] = Math.max(b.max[i], e.box.max[i]); }
   for (const en of ents) for (let i = 0; i < 3; i++) { b.min[i] = Math.min(b.min[i], Math.floor(en.pos[i])); b.max[i] = Math.max(b.max[i], Math.floor(en.pos[i])); }
   const [W, H, D] = [0, 1, 2].map(i => b.max[i] - b.min[i] + 1);
   const v: Volume = {

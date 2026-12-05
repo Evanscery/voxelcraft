@@ -86,6 +86,7 @@ public final class ScanTask implements Tasks.TickTask {
         if (cursor < idx.length) return false;
         finished = true;
         JsonObject meta = meta();
+        JsonObject catalog = GameCatalog.build(server); // registries + datapacks: on the server thread
         List<ScanEncoder.Entry> entries = new ArrayList<>(states.size());
         for (BlockState s : states) entries.add(entry(s));
         Path file = BridgeManager.root().resolve("scans").resolve(name + "-" + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC).format(Instant.now()) + ".scan.json.gz");
@@ -95,7 +96,7 @@ public final class ScanTask implements Tasks.TickTask {
                 try (OutputStream out = Files.newOutputStream(file)) {
                     ScanEncoder.writeGzip(ScanEncoder.toJson(meta, entries, idx), out);
                 }
-                writeBlockRegistry();
+                GameCatalog.write(catalog);
                 server.execute(() -> done.accept(new Result(file, null, nonAir)));
             } catch (IOException e) {
                 server.execute(() -> done.accept(new Result(null, e.getMessage(), nonAir)));
@@ -131,6 +132,7 @@ public final class ScanTask implements Tasks.TickTask {
         scanner.addProperty("version", ModList.get().getModContainerById(VoxelCraft.MODID).map(c -> c.getModInfo().getVersion().toString()).orElse("dev"));
         m.add("scanner", scanner);
         m.addProperty("scannedAt", Instant.now().toString());
+        m.addProperty("catalog", "../catalog.json"); // relative to the scan file: blocks, masses and lift of this game
         return m;
     }
 
@@ -169,24 +171,5 @@ public final class ScanTask implements Tasks.TickTask {
 
     private static <T extends Comparable<T>> String valueName(BlockState s, Property<T> p) {
         return p.getName(s.getValue(p));
-    }
-
-    private static volatile boolean registryWritten;
-
-    /** Hook for allowing modded blocks in AI designs later: every registered block with its map colour. */
-    private static void writeBlockRegistry() throws IOException {
-        if (registryWritten) return;
-        registryWritten = true;
-        JsonArray all = new JsonArray();
-        for (Block b : BuiltInRegistries.BLOCK) {
-            JsonObject o = new JsonObject();
-            o.addProperty("id", BuiltInRegistries.BLOCK.getKey(b).toString());
-            o.addProperty("color", String.format("#%06x", b.defaultMapColor().col & 0xffffff));
-            all.add(o);
-        }
-        JsonObject root = new JsonObject();
-        root.addProperty("mc", SharedConstants.getCurrentVersion().getName());
-        root.add("blocks", all);
-        Files.writeString(BridgeManager.root().resolve("blocks.json"), root.toString());
     }
 }

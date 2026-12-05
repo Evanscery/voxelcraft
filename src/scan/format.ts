@@ -33,6 +33,8 @@ export interface ScanMeta {
   scannedAt?: string;
   biome?: string;
   seed?: string;
+  /** 游戏目录文件（voxelcraft-catalog@1），相对扫描文件所在目录 */
+  catalog?: string;
 }
 
 /** 内存中的稠密体（导入、导出、扫描共用） */

@@ -5,6 +5,7 @@
 //   node dist/cli.js export <runDir|export.json> <outDir> [base]  导出蓝图（litematic/schem/nbt/blueprint）
 //   node dist/cli.js textures                            下载原版贴图
 //   node dist/cli.js agent <builder|judge|critic> …      用所选 harness 起一个无头会话（bench 用，见 src/agents/run-cli.ts）
+//   node dist/cli.js catalog <catalog.json>              游戏目录诊断：模组、物理数据、Aeronautics 角色识别
 //   node dist/cli.js serve / doctor                      mod 桥接 / 桥接自检（harness：--agent 或 VOXELCRAFT_AGENT）
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { runScript } from "./runner/sandbox.js";
@@ -111,9 +112,29 @@ if (cmd === "build") {
   catch (e: any) { checks.push(["无头浏览器", false, `${e.message.split("\n")[0]}（npx playwright-core install chromium-headless-shell）`]); }
   for (const [n, ok, d] of checks) console.log(`${ok ? "✓" : "✗"} ${n}  ${d}`);
   process.exit(checks.every(c => c[1] || c[0] === "原版贴图") ? 0 : 1);
+} else if (cmd === "catalog") {
+  // 游戏目录诊断：mod 导出的 catalog.json 里有什么，Aeronautics 角色认出了哪些方块、漏了哪些
+  const { activateGameCatalog } = await import("./core/game-load.js");
+  const { gameCatalog, moddedBlocks } = await import("./core/game.js");
+  const { aeroAvailable, aeroCatalog, aeroRole } = await import("./mech/aero.js");
+  if (!a || !activateGameCatalog(a)) { console.error("usage: cli.js catalog <gameDir>/voxelcraft/catalog.json"); process.exit(2); }
+  const c = gameCatalog()!, ids = Object.keys(c.blocks);
+  const massed = ids.filter(i => c.blocks[i].m !== undefined), floats = ids.filter(i => c.blocks[i].f);
+  const nsCount: Record<string, number> = {};
+  for (const id of moddedBlocks()) { const ns = id.slice(0, id.indexOf(":")); nsCount[ns] = (nsCount[ns] ?? 0) + 1; }
+  const out = {
+    format: c.format, mc: c.mc, blocks: ids.length, modded: moddedBlocks().length, moddedByNamespace: nsCount,
+    mods: c.mods.map(m => `${m.id}@${m.version ?? "?"}`), physics: c.physics,
+    massRules: { blocksWithMass: massed.length, sample: massed.slice(0, 12).map(i => `${i}=${c.blocks[i].m}`) },
+    floating: floats.map(i => `${i} lift=${c.blocks[i].f!.lift}${c.blocks[i].f!.noSelfLift ? " noSelfLift" : ""}`),
+    aeronautics: aeroAvailable(), roles: aeroCatalog(),
+    // 这些命名空间里没被识别成任何角色的方块：对照它们判断角色正则是否漏了（多数只是装饰块，属正常）
+    unclassified: moddedBlocks().filter(i => /^(aeronautics|simulated|sable):/.test(i) && !aeroRole(i)),
+  };
+  console.log(JSON.stringify(out, null, 1));
 } else if (cmd === "agent") {
   const { agentCli } = await import("./agents/run-cli.js");
   try { process.exit(await agentCli(process.argv.slice(3))); } catch (e: any) { console.error(e.message); process.exit(2); }
 } else {
-  console.log("usage: cli.js build|render|scan|export|textures|agent|serve|doctor ...");
+  console.log("usage: cli.js build|render|scan|export|textures|catalog|agent|serve|doctor ...");
 }

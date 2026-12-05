@@ -1,12 +1,12 @@
 package voxelcraft.mod.client;
 
-import net.minecraft.client.Minecraft;
-
 /** Entry points called from common code, only ever on the client (keeps client classes off the server). */
 public final class ClientHooks {
-    public static void openDesign() { Minecraft.getInstance().setScreen(new DesignScreen()); }
+    /** Survey wand Shift+right click: the VoxelCraft screen on "New design". */
+    public static void openDesign() { VoxelScreen.openFromWand(); }
 
-    public static void openBlueprint() { Minecraft.getInstance().setScreen(new BlueprintScreen()); }
+    /** Blueprint Shift+right click: the same screen, on the job that made the held blueprint. */
+    public static void openBlueprint() { VoxelScreen.openFromBlueprint(); }
 
     private ClientHooks() {}
 }

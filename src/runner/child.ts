@@ -3,7 +3,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import vm from "node:vm";
-import { isKnownBlock, suggestBlocks, texturesAvailable } from "../core/textures.js";
+import { isKnownBlock, moddedPropDomain, suggestBlocks, texturesAvailable } from "../core/textures.js";
+import { activateGameCatalog } from "../core/game-load.js";
+import { gameBlock, gameCatalog } from "../core/game.js";
+import { parseState } from "../core/state.js";
 import { propDomain } from "../render/models.js";
 import { Dsl } from "../dsl/index.js";
 import { BuildLimitError, scriptLine } from "../dsl/builder.js";
@@ -21,9 +24,14 @@ const src = readFileSync(scriptPath, "utf8")
   .replace(/^\s*export\s+default\s+[^;\n]*;?/m, "")
   .replace(/^\s*import\s.*$/gm, "");
 
-const b = new Dsl({ isKnown: isKnownBlock, suggest: n => suggestBlocks(n), domain: n => (texturesAvailable() ? propDomain(n) : null) });
 // 场地：先预载真实地形（标为地形方块），脚本在其上建造
 const siteData = process.env.VC_SITE ? loadSite(process.env.VC_SITE) : null;
+// 游戏目录（扫描时 mod 导出）：允许用这局游戏里的模组方块，机械分析用游戏自己的物理数据
+activateGameCatalog(siteData?.source.catalog);
+const b = new Dsl({
+  isKnown: isKnownBlock, suggest: n => suggestBlocks(n),
+  domain: n => moddedPropDomain(n) ?? (texturesAvailable() && !n.includes(":") ? propDomain(n) : null),
+});
 if (siteData) b.loadSite(siteData);
 const t0 = Date.now();
 let fatal: { message: string; line?: number } | null = null;
@@ -48,10 +56,17 @@ b.world.finalize();
 const execMs = Date.now() - t0;
 const model = b.world.toModel();
 if (siteData?.model.colors) model.colors = siteData.model.colors;
+// 模组方块按游戏里的地图色渲染（没有它们的贴图）
+if (gameCatalog()) for (const st of model.palette) {
+  const n = parseState(st).name;
+  const c = n.includes(":") && !n.startsWith("minecraft:") ? gameBlock(n)?.c : undefined;
+  if (c) (model.colors ??= {})[n] = c;
+}
 if (b.meta.entities.length) model.entities = b.meta.entities;
 writeFileSync(join(outDir, "model.json"), JSON.stringify(model));
 // 蓝图导出用的 diff（相对场地扫描），世界原点 = 场地局部 (0,0) 的世界坐标
-const exp = diffExport(b.world, siteData ? VoxelWorld.fromModel(siteData.model) : null, siteData ? [siteData.source.world[0], 0, siteData.source.world[1]] : [0, 0, 0], b.meta.entities);
+const siteBox = siteData?.source.y ? { min: [0, siteData.source.y[0], 0] as [number, number, number], max: [siteData.size[0] - 1, siteData.source.y[1], siteData.size[1] - 1] as [number, number, number] } : undefined;
+const exp = diffExport(b.world, siteData ? VoxelWorld.fromModel(siteData.model) : null, siteData ? [siteData.source.world[0], 0, siteData.source.world[1]] : [0, 0, 0], b.meta.entities, siteBox);
 writeFileSync(join(outDir, "export.json"), JSON.stringify(exp));
 const analysis = analyze(b), site = siteMetrics(b);
 // 构建后的整体性问题（与脚本行号无关）

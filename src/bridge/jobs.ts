@@ -106,7 +106,7 @@ export class JobQueue {
     const sess = startSession(this.rt, {
       role: "builder", prompt: this.prompt(j), cwd: dir, pluginRoot: this.o.pluginDir, access: "safe",
       model: this.o.model, effort: this.o.effort, maxTurns: this.o.maxTurns ?? 60, timeoutMin: this.o.timeoutMin ?? 45,
-      env: { VOXELCRAFT_RUNS: dir, VOXELCRAFT_CRITIQUE: "1", VOXELCRAFT_AGENT: this.rt.id, ...(this.o.model ? { VOXELCRAFT_CRITIC_MODEL: this.o.model } : {}) },
+      env: { VOXELCRAFT_RUNS: dir, VOXELCRAFT_CRITIQUE: "1", VOXELCRAFT_AGENT: this.rt.id, ...(this.o.model ? { VOXELCRAFT_CRITIC_MODEL: this.o.model } : {}), ...catalogEnv(j.scan) },
     }, {
       bin: this.o.bin ?? this.o.claude,
       onLine: line => {
@@ -197,4 +197,11 @@ export function runSnapshot(run: string | undefined): Partial<JobView> {
     if (existsSync(c)) { out.critique = readFileSync(c, "utf8"); break; }
   }
   return out;
+}
+
+/** 扫描旁边的游戏目录（mod 写在 <root>/catalog.json，扫描在 <root>/scans/）：让会话里的 DSL 认得这局游戏的模组方块 */
+function catalogEnv(scan?: string): Record<string, string> {
+  if (!scan) return {};
+  const f = resolve(dirname(scan), "..", "catalog.json");
+  return existsSync(f) ? { VOXELCRAFT_CATALOG: f } : {};
 }

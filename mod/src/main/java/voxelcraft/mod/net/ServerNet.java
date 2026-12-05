@@ -1,9 +1,11 @@
 package voxelcraft.mod.net;
 
 import net.minecraft.ChatFormatting;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -71,8 +73,15 @@ public final class ServerNet {
         if (near) wand.set(ModRegistry.SELECTION.get(), m.sel());
     }
 
-    public static void startDesign(Payloads.StartDesign m, IPayloadContext ctx) {
-        ServerPlayer p = (ServerPlayer) ctx.player();
+    /** To one player, if their client has our channel (vanilla clients, GameTest mock players: skipped). */
+    public static void send(ServerPlayer p, CustomPacketPayload m) {
+        if (p.connection != null && p.connection.hasChannel(m)) PacketDistributor.sendToPlayer(p, m);
+    }
+
+    public static void startDesign(Payloads.StartDesign m, IPayloadContext ctx) { startDesign((ServerPlayer) ctx.player(), m.prompt()); }
+
+    /** Scan the held wand's selection and start an AI design (the design screen's "Scan and design"). */
+    public static void startDesign(ServerPlayer p, String prompt) {
         ItemStack wand = held(p, ModRegistry.SURVEY_WAND.get());
         ModRegistry.Selection sel = wand.get(ModRegistry.SELECTION.get());
         if (sel == null || !sel.complete()) {
@@ -83,7 +92,7 @@ public final class ServerNet {
             say(p, Component.translatable("voxelcraft.no_permission").withStyle(ChatFormatting.RED));
             return;
         }
-        if (m.prompt().isBlank()) return;
+        if (prompt.isBlank()) return;
         // Survival: an AI design costs one blank blueprint (consumed only once the job is accepted)
         boolean pay = !p.getAbilities().instabuild;
         if (pay && p.getInventory().countItem(ModRegistry.BLANK_BLUEPRINT.get()) < 1) {
@@ -91,7 +100,7 @@ public final class ServerNet {
             return;
         }
         BoundingBox box = BoundingBox.fromCorners(sel.a().get(), sel.b().get());
-        DesignService.design(p.serverLevel(), box, m.prompt(), p, c -> say(p, c), rec -> {
+        DesignService.design(p.serverLevel(), box, prompt, p, c -> say(p, c), rec -> {
             if (pay) consume(p, ModRegistry.BLANK_BLUEPRINT.get());
             sendJobs(p);
         });
@@ -111,22 +120,38 @@ public final class ServerNet {
         return p.getUUID().equals(r.owner) || p.hasPermissions(2) || p.server.isSingleplayerOwner(p.getGameProfile());
     }
 
-    public static void jobAction(Payloads.JobAction m, IPayloadContext ctx) {
-        ServerPlayer p = (ServerPlayer) ctx.player();
+    public static void jobAction(Payloads.JobAction m, IPayloadContext ctx) { jobAction((ServerPlayer) ctx.player(), m.job(), m.action(), m.text()); }
+
+    /** cancel | revise (text = instruction) | take | preview, on one of the player's jobs. */
+    public static void jobAction(ServerPlayer p, String job, String action, String text) {
         MinecraftServer s = p.server;
-        DesignJobs.Rec r = DesignJobs.find(s, m.job());
-        if (r == null || !owns(p, r)) return;
-        switch (m.action()) {
+        DesignJobs.Rec r = DesignJobs.find(s, job);
+        if (r == null || !owns(p, r)) {
+            say(p, Component.translatable("voxelcraft.job.unknown").withStyle(ChatFormatting.RED));
+            return;
+        }
+        switch (action) {
             case "cancel" -> BridgeManager.get().cancel(r.id).whenComplete((ok, err) -> s.execute(() -> {
                 if (err != null) say(p, Component.literal(DesignService.rootMessage(err)).withStyle(ChatFormatting.RED));
             }));
             case "revise" -> {
-                if (!"done".equals(r.status) || m.text().isBlank() || !DesignService.mayDesign(p)) return;
-                DesignService.revise(s, r, m.text(), p, c -> say(p, c), x -> sendJobs(p));
+                if (!"done".equals(r.status)) {
+                    say(p, Component.translatable("voxelcraft.job.not_done").withStyle(ChatFormatting.RED));
+                    return;
+                }
+                if (text.isBlank()) return;
+                if (!DesignService.mayDesign(p)) {
+                    say(p, Component.translatable("voxelcraft.no_permission").withStyle(ChatFormatting.RED));
+                    return;
+                }
+                DesignService.revise(s, r, text, p, c -> say(p, c), x -> sendJobs(p));
             }
             case "take" -> {
                 Blueprint bp = r.blueprint == null ? null : BlueprintStore.get(s).get(r.blueprint);
-                if (bp != null) p.getInventory().placeItemBackInInventory(VoxelCommands.blueprintItem(bp));
+                if (bp != null) {
+                    p.getInventory().placeItemBackInInventory(VoxelCommands.blueprintItem(bp));
+                    say(p, Component.translatable("voxelcraft.blueprint.given", bp.name).withStyle(ChatFormatting.GREEN));
+                }
             }
             case "preview" -> {
                 if (r.preview != null) sendImage(p, "job:" + r.id, Path.of(r.preview));
@@ -137,13 +162,18 @@ public final class ServerNet {
 
     public static void requestJobs(Payloads.RequestJobs m, IPayloadContext ctx) { sendJobs((ServerPlayer) ctx.player()); }
 
-    public static void sendJobs(ServerPlayer p) {
+    /** The job list the player's VoxelCraft screen shows: their last 30 jobs, designs and revisions alike. */
+    public static List<Payloads.JobInfo> jobsFor(ServerPlayer p) {
         List<Payloads.JobInfo> l = new ArrayList<>();
         List<DesignJobs.Rec> mine = DesignJobs.of(p.server, p.getUUID());
-        for (DesignJobs.Rec r : mine.subList(Math.max(0, mine.size() - 20), mine.size()))
-            l.add(new Payloads.JobInfo(r.id, r.prompt, r.status, r.phase, r.iteration, r.maxIterations, r.critique, r.blueprint, r.error, r.preview != null, r.kind));
+        for (DesignJobs.Rec r : mine.subList(Math.max(0, mine.size() - 30), mine.size()))
+            l.add(new Payloads.JobInfo(r.id, r.prompt, r.status, r.phase, r.iteration, r.maxIterations, r.critique, r.blueprint, r.error, r.preview != null, r.kind, r.parent));
+        return l;
+    }
+
+    public static void sendJobs(ServerPlayer p) {
         BridgeManager b = BridgeManager.get();
-        PacketDistributor.sendToPlayer(p, new Payloads.JobList(l, b.state() == BridgeManager.State.READY ? "" : b.state().name() + " " + b.lastError()));
+        send(p, new Payloads.JobList(jobsFor(p), b.state() == BridgeManager.State.READY ? "" : b.state().name() + " " + b.lastError()));
     }
 
     private static void sendImage(ServerPlayer p, String key, Path file) {
@@ -152,7 +182,7 @@ public final class ServerNet {
             byte[] all = Files.readAllBytes(file);
             int total = (all.length + CHUNK - 1) / CHUNK;
             for (int i = 0; i < total; i++)
-                PacketDistributor.sendToPlayer(p, new Payloads.ImageData(key, i, total, Arrays.copyOfRange(all, i * CHUNK, Math.min(all.length, (i + 1) * CHUNK))));
+                send(p, new Payloads.ImageData(key, i, total, Arrays.copyOfRange(all, i * CHUNK, Math.min(all.length, (i + 1) * CHUNK))));
         } catch (IOException ignored) {
         }
     }
@@ -166,7 +196,7 @@ public final class ServerNet {
             byte[] all = Files.readAllBytes(store.dir().resolve(meta.id + ".nbt"));
             int total = Math.max(1, (all.length + CHUNK - 1) / CHUNK);
             for (int i = 0; i < total; i++)
-                PacketDistributor.sendToPlayer(p, new Payloads.BlueprintData(meta.id, meta.name, meta.revision, meta.origin[0], meta.origin[1], meta.origin[2],
+                send(p, new Payloads.BlueprintData(meta.id, meta.name, meta.revision, meta.origin[0], meta.origin[1], meta.origin[2],
                         meta.jobId, i, total, Arrays.copyOfRange(all, i * CHUNK, Math.min(all.length, (i + 1) * CHUNK))));
         } catch (IOException ignored) {
         }
@@ -183,33 +213,51 @@ public final class ServerNet {
     }
 
     public static void blueprintAction(Payloads.BlueprintAction m, IPayloadContext ctx) {
-        ServerPlayer p = (ServerPlayer) ctx.player();
+        blueprintAction((ServerPlayer) ctx.player(), m.action(), m.id(), m.a(), m.b());
+    }
+
+    private static boolean mayEdit(ServerPlayer p, BlueprintStore.Meta meta) {
+        return meta.owner == null || meta.owner.equals(p.getGameProfile().getName()) || p.hasPermissions(2) || p.server.isSingleplayerOwner(p.getGameProfile());
+    }
+
+    /** See {@link Payloads.BlueprintAction}. {@code id} empty = the held blueprint. */
+    public static void blueprintAction(ServerPlayer p, String action, String id, String a, String b) {
         ItemStack st = held(p, ModRegistry.BLUEPRINT.get());
         Placement pl = st.get(ModRegistry.PLACEMENT.get());
-        if (pl == null) return;
         BlueprintStore store = BlueprintStore.get(p.server);
-        Blueprint bp = store.get(pl.id());
-        BlueprintStore.Meta meta = store.meta(pl.id());
-        if (bp == null) return;
-        switch (m.action()) {
+        String bid = id.isEmpty() ? (pl == null ? "" : pl.id()) : id;
+        Blueprint bp = store.get(bid);
+        BlueprintStore.Meta meta = store.meta(bid);
+        if (bp == null || meta == null) {
+            say(p, Component.translatable("voxelcraft.blueprint.unknown").withStyle(ChatFormatting.RED));
+            return;
+        }
+        switch (action) {
             case "instant" -> {
+                if (pl == null || !pl.id().equals(bid)) {
+                    say(p, Component.translatable("voxelcraft.blueprint.hold_it").withStyle(ChatFormatting.RED));
+                    return;
+                }
                 if (!p.getAbilities().instabuild && !p.hasPermissions(Config.PERMISSION_LEVEL.get())) {
                     say(p, Component.translatable("voxelcraft.place.creative_only").withStyle(ChatFormatting.RED));
                     return;
                 }
+                boolean clear = "clear".equals(a);
                 say(p, Component.translatable("voxelcraft.place.started", bp.name, bp.blocks.size()));
-                Tasks.add(new InstantPlace(p.serverLevel(), bp, pl, Config.INSTANT_PER_TICK.get(), p.getUUID(), err -> say(p, err != null ? Component.literal(err)
+                Tasks.add(new InstantPlace(p.serverLevel(), bp, pl, clear, Config.INSTANT_PER_TICK.get(), p.getUUID(), err -> say(p, err != null ? Component.literal(err)
                         : Component.translatable("voxelcraft.place.done", bp.name).append(" ").append(DesignJobs.link("voxelcraft.place.undo", "/voxelcraft undo")))));
             }
             case "book" -> p.getInventory().placeItemBackInInventory(materialBook(bp, p));
             case "swap" -> {
-                boolean mine = meta.owner == null || meta.owner.equals(p.getGameProfile().getName()) || p.hasPermissions(2) || p.server.isSingleplayerOwner(p.getGameProfile());
-                if (!mine) return;
-                BlockState from = bp.palette().stream().filter(s -> ScanTask.stateString(s).equals(m.a())).findFirst().orElse(null);
-                ResourceLocation rl = ResourceLocation.tryParse(m.b().trim());
+                if (!mayEdit(p, meta)) {
+                    say(p, Component.translatable("voxelcraft.blueprint.not_yours").withStyle(ChatFormatting.RED));
+                    return;
+                }
+                BlockState from = bp.palette().stream().filter(x -> ScanTask.stateString(x).equals(a)).findFirst().orElse(null);
+                ResourceLocation rl = ResourceLocation.tryParse(b.trim());
                 Block to = rl == null ? null : BuiltInRegistries.BLOCK.getOptional(rl).orElse(null);
                 if (from == null || to == null || to.defaultBlockState().isAir()) {
-                    say(p, Component.translatable("voxelcraft.swap.bad", m.b()).withStyle(ChatFormatting.RED));
+                    say(p, Component.translatable("voxelcraft.swap.bad", b).withStyle(ChatFormatting.RED));
                     return;
                 }
                 int n = MaterialSwap.apply(bp, from, to, false);
@@ -220,16 +268,19 @@ public final class ServerNet {
                     return;
                 }
                 say(p, Component.translatable("voxelcraft.swap.done", n, from.getBlock().getName(), to.getName()).withStyle(ChatFormatting.GREEN));
-                PacketDistributor.sendToAllPlayers(new Payloads.BlueprintChanged(bp.id, meta.revision));
+                for (ServerPlayer o : p.server.getPlayerList().getPlayers()) send(o, new Payloads.BlueprintChanged(bp.id, meta.revision));
             }
-            case "revise" -> {
-                DesignJobs.Rec r = meta.jobId == null ? null : DesignJobs.find(p.server, meta.jobId);
-                if (r == null) {
-                    say(p, Component.translatable("voxelcraft.revise.no_job").withStyle(ChatFormatting.RED));
+            case "upgrade" -> {
+                // the held blueprint becomes this (revised) version, at the same place: shift by the origin difference
+                if (pl == null) {
+                    say(p, Component.translatable("voxelcraft.blueprint.hold_any").withStyle(ChatFormatting.RED));
                     return;
                 }
-                if (!DesignService.mayDesign(p) || m.a().isBlank()) return;
-                DesignService.revise(p.server, r, m.a(), p, c -> say(p, c), x -> sendJobs(p));
+                Blueprint old = store.get(pl.id());
+                BlockPos shift = old == null ? BlockPos.ZERO : bp.origin.subtract(old.origin);
+                Placement np = new Placement(bp.id, pl.anchor().offset(shift), pl.rotation(), pl.mirror());
+                st.set(ModRegistry.PLACEMENT.get(), np);
+                say(p, Component.translatable("voxelcraft.blueprint.upgraded", bp.name).withStyle(ChatFormatting.GREEN));
             }
             default -> {}
         }

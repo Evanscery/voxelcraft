@@ -2,11 +2,10 @@
 // agy 没有 --plugin-dir：在会话目录写一个工作区插件 .agents/plugins/voxelcraft/（plugin.json + mcp_config.json + skills/），
 // agy 从 cwd 向上查找 .agents/ 时会加载它。MCP 服务端由 agy 的语言服务进程拉起，不一定继承本进程环境，所以环境变量写进 mcp_config.json。
 // 输出（--output-format stream-json）：init → step_update…（tool_info.name / tool_name）→ result（num_turns、duration_seconds、usage、status）。
-import { execFile } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentRuntime, AuthStatus, Invocation, RunSpec, SessionStats, ToolCall } from "./types.js";
-import { baseEnv, needsShell, parseJson } from "./util.js";
+import { baseEnv, execLaunch, launch, parseJson } from "./util.js";
 
 /** 传给 MCP 服务端的环境变量：VOXELCRAFT_*（除 token）+ 找可执行文件和缓存目录需要的系统变量 */
 const PASS = ["PATH", "Path", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "XDG_CACHE_HOME", "PLAYWRIGHT_BROWSERS_PATH", "LD_LIBRARY_PATH"];
@@ -26,6 +25,13 @@ export function writeWorkspacePlugin(cwd: string, pluginRoot: string, env: Recor
   const skills = join(pluginRoot, "skills");
   if (existsSync(skills)) cpSync(skills, join(dir, "skills"), { recursive: true });
   return dir;
+}
+
+/** 提示写进 cwd 里的文件（agy 经 cmd.exe 启动时用），返回给 -p 的一行短指令 */
+export function promptViaFile(s: RunSpec): string {
+  const f = join(s.cwd, ".voxelcraft-prompt.md");
+  writeFileSync(f, s.prompt);
+  return `Read the file ${f} with the file viewing tool and follow the task in it exactly.`;
 }
 
 /** 本次会话的权限（--settings，只对这次会话生效，不写用户配置） */
@@ -74,9 +80,10 @@ export const agy: AgentRuntime = {
     if (p) a.push("--settings", p);
     for (const d of s.readDirs ?? []) a.push("--add-dir", d);
     a.push("--output-format", s.role === "builder" ? "stream-json" : s.role === "judge" ? "json" : "text");
-    // Go 的 flag 解析遇到第一个非 flag 参数就停：提示放最后。agy 是原生可执行文件，Windows 上也不经 shell，中文多行参数不会被拆
-    a.push("-p", s.prompt);
-    return { bin, args: a, env: baseEnv(s.role === "builder" ? s.env : undefined), shell: needsShell(bin) };
+    // Go 的 flag 解析遇到第一个非 flag 参数就停：提示放最后。
+    // agy 通常是原生 .exe，提示原样作参数；若是 .cmd/.bat（要经 cmd.exe，放不了换行、% 会被展开），提示写进文件，参数里只让它去读
+    a.push("-p", launch(bin, []).viaCmd ? promptViaFile(s) : s.prompt);
+    return { bin, args: a, env: baseEnv(s.role === "builder" ? s.env : undefined) };
   },
 
   toolCalls(line: string): ToolCall[] {
@@ -110,7 +117,7 @@ export const agy: AgentRuntime = {
 
   auth(bin: string): Promise<AuthStatus> {
     // `agy usage` 只查额度，不调用模型
-    return new Promise(res => execFile(bin, ["usage"], { timeout: 30_000, shell: needsShell(bin) }, (e, out) => {
+    return new Promise(res => execLaunch(bin, ["usage"], 30_000, (e, out) => {
       const lines = String(out ?? "").split("\n").filter(l => /limit/i.test(l));
       if (!e && lines.length) res({ loggedIn: true, detail: lines.map(l => l.trim().replace(/\s+/g, " ")).slice(0, 2).join("；") });
       else res({ loggedIn: false, detail: `找不到 ${bin} 或未登录（先运行一次 agy 登录）：${(e?.message ?? out ?? "").split("\n")[0]}` });

@@ -151,6 +151,9 @@ public final class DesignJobs {
                 changed = true;
                 notifyOwner(s, r, Component.translatable("voxelcraft.job.done", m.name, m.blocks).withStyle(ChatFormatting.GREEN)
                         .append(" ").append(link("voxelcraft.job.take", "/voxelcraft take " + m.id)));
+                var bp = BlueprintStore.get(s).get(m.id);
+                if (bp != null && bp.unknownCells() > 0)
+                    notifyOwner(s, r, Component.translatable("voxelcraft.blueprint.unknown_blocks", bp.unknownCells(), String.join(", ", bp.unknown.keySet())).withStyle(ChatFormatting.GOLD));
             } catch (IOException | RuntimeException ex) {
                 r.status = "failed";
                 r.error = "import failed: " + ex.getMessage();

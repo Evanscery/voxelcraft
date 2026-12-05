@@ -13,7 +13,7 @@ import voxelcraft.mod.ModRegistry;
 
 /** Builder GUI: blueprint slot, 27 material slots, player inventory; buttons via clickMenuButton. */
 public class BuilderMenu extends AbstractContainerMenu {
-    public static final int BTN_POWER = 0, BTN_MODE = 1, BTN_RESTART = 2;
+    public static final int BTN_POWER = 0, BTN_MODE = 1, BTN_RESTART = 2, BTN_CLEAR = 3;
     public final @Nullable BuilderBlockEntity be;
     private final int machineSlots;
 
@@ -39,7 +39,8 @@ public class BuilderMenu extends AbstractContainerMenu {
     public boolean clickMenuButton(Player p, int id) {
         if (be == null) return false;
         switch (id) {
-            case BTN_POWER -> be.enabled = !be.enabled;
+            case BTN_POWER -> be.setEnabled(!be.enabled);
+            case BTN_CLEAR -> be.setClearArea(!be.clearArea);
             case BTN_MODE -> be.pauseOnMissing = !be.pauseOnMissing;
             case BTN_RESTART -> be.restart();
             default -> { return false; }

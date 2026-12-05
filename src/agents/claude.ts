@@ -1,7 +1,6 @@
 // Claude Code（`claude -p`）：插件用 --plugin-dir 加载，走订阅登录。
-import { execFile } from "node:child_process";
 import type { AgentRuntime, AuthStatus, Invocation, RunSpec, SessionStats, ToolCall } from "./types.js";
-import { baseEnv, needsShell, parseJson } from "./util.js";
+import { baseEnv, execLaunch, parseJson } from "./util.js";
 
 export const claude: AgentRuntime = {
   id: "claude",
@@ -27,8 +26,8 @@ export const claude: AgentRuntime = {
       // --allowedTools Read 已放行任意路径的读取，readDirs 不用另加
       a.push("--allowedTools", "Read", "--max-turns", String(s.maxTurns ?? (s.role === "critic" ? 8 : 16)), "--output-format", s.role === "judge" ? "json" : "text");
     }
-    // 提示走 stdin：Windows 上 claude 可能是 .cmd，要经 shell，多行中文放在参数里会被拆坏
-    return { bin, args: a, env, stdin: s.prompt, shell: needsShell(bin, true) };
+    // 提示走 stdin：Windows 上 claude 可能是 .cmd（经 cmd.exe），命令行里放不了多行文本
+    return { bin, args: a, env, stdin: s.prompt };
   },
 
   toolCalls(line: string): ToolCall[] {
@@ -59,7 +58,7 @@ export const claude: AgentRuntime = {
   },
 
   auth(bin: string): Promise<AuthStatus> {
-    return new Promise(res => execFile(bin, ["auth", "status"], { timeout: 20_000, shell: needsShell(bin, true) }, (e, out) => {
+    return new Promise(res => execLaunch(bin, ["auth", "status"], 20_000, (e, out) => {
       try {
         const j = JSON.parse(out);
         res({ loggedIn: !!j.loggedIn, authMethod: j.authMethod, detail: `${j.authMethod ?? "?"}${j.authMethod === "claude.ai" ? "（订阅）" : ""}` });

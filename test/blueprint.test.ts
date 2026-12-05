@@ -109,6 +109,16 @@ describe("导出 diff", () => {
     const blocks = simplify(readNbt(nbtFmt.write(v)).blocks) as any[];
     expect(blocks.length).toBe(2);
   });
+  it("给了扫描框时蓝图范围 = 选区：原点是选区角，虚影与游戏里的框对齐", () => {
+    const orig = new VoxelWorld(), now = new VoxelWorld();
+    orig.set(3, 10, 3, "minecraft:dirt"); now.set(3, 10, 3, "minecraft:dirt");
+    now.set(4, 11, 5, "minecraft:oak_planks");
+    const v = exportVolume(diffExport(now, orig, [500, 0, -300], undefined, { min: [0, 8, 0], max: [9, 20, 11] }));
+    expect(v.meta.origin).toEqual([500, 8, -300]);
+    expect(v.meta.size).toEqual([10, 13, 12]);
+    expect(stateAt(v, 4, 3, 5)).toBe("minecraft:oak_planks");
+    expect(v.keep!.reduce((s, k) => s + k, 0)).toBe(10 * 13 * 12 - 1);
+  });
   it("材料清单：双层台阶算 2、门只算 1、空气不计", () => {
     const w = new VoxelWorld();
     w.set(0, 0, 0, "minecraft:oak_slab[type=double]"); w.set(1, 0, 0, "minecraft:oak_slab[type=bottom]");

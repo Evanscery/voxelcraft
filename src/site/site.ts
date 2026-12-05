@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { VoxelWorld, type ModelData } from "../core/world.js";
 import { parseState } from "../core/state.js";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { classify, registerBlockHints, type BlockHint } from "./classify.js";
 import { decodeScan, type Volume } from "../scan/format.js";
 import { scanAnvil } from "../scan/anvil.js";
@@ -15,7 +15,9 @@ export { isNaturalGround, isVegetation } from "./classify.js";
 export interface SiteData {
   format: "voxelcraft-site@1";
   name: string;
-  source: { version: string; seed?: string; biome?: string; /** 局部 (0,0) 对应的世界坐标 */ world: [number, number]; scanner?: string; mods?: string[] };
+  source: { version: string; seed?: string; biome?: string; /** 局部 (0,0) 对应的世界坐标 */ world: [number, number]; scanner?: string; mods?: string[];
+    /** 扫描框的世界 y 范围 [min, max]（导出蓝图时让蓝图范围与游戏里的选区一致） */ y?: [number, number];
+    /** 扫描时游戏导出的目录（voxelcraft-catalog@1）的绝对路径：这局游戏有哪些方块、质量、升力 */ catalog?: string };
   size: [number, number];
   /** 原始地面高度（不含树木、草、液体），索引 z*W+x */
   ground: number[];
@@ -74,7 +76,7 @@ export function deriveSite(v: Volume, name = v.meta.name): SiteData {
   const mods = [...new Set(names.filter(n => n.includes(":")).map(n => n.slice(0, n.indexOf(":"))))].sort();
   return {
     format: "voxelcraft-site@1", name,
-    source: { version: v.meta.mc ?? "1.21.1", seed: v.meta.seed, biome: v.meta.biome, world: [ox, oz], scanner: v.meta.scanner.id, ...(mods.length ? { mods } : {}) },
+    source: { version: v.meta.mc ?? "1.21.1", seed: v.meta.seed, biome: v.meta.biome, world: [ox, oz], y: [oy, oy + H - 1], scanner: v.meta.scanner.id, ...(mods.length ? { mods } : {}), ...(v.meta.catalog ? { catalog: v.meta.catalog } : {}) },
     size: [W, D], ground, water, trees, model, ...(hints.length ? { hints } : {}),
   };
 }
@@ -111,6 +113,8 @@ export function loadSite(file: string): SiteData {
     site = j.format === "voxelcraft-scan@1" ? deriveSite(decodeScan(j)) : j;
   }
   if (site.hints) registerBlockHints(site.hints);
+  // 扫描里记的目录路径相对扫描文件
+  if (site.source?.catalog && !isAbsolute(site.source.catalog)) site.source.catalog = resolve(dirname(file), site.source.catalog);
   return site;
 }
 

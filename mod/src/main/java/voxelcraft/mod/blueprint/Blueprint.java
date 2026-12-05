@@ -33,6 +33,8 @@ public final class Blueprint {
     public Vec3i size;
     public final List<Entry> blocks = new ArrayList<>();
     public final List<EntityEntry> entities = new ArrayList<>();
+    /** Block ids in the file that this game does not have (cells skipped, never turned into air): id → cells. */
+    public final Map<String, Integer> unknown = new LinkedHashMap<>();
 
     public Blueprint(String id, String name, BlockPos origin, Vec3i size) {
         this.id = id;
@@ -47,11 +49,25 @@ public final class Blueprint {
         ListTag palTag = root.contains("palette", Tag.TAG_LIST) ? root.getList("palette", Tag.TAG_COMPOUND)
                 : root.getList("palettes", Tag.TAG_LIST).getList(0);
         List<BlockState> pal = new ArrayList<>(palTag.size());
-        for (int i = 0; i < palTag.size(); i++) pal.add(NbtUtils.readBlockState(blocks, palTag.getCompound(i)));
+        List<String> missing = new ArrayList<>(palTag.size());
+        for (int i = 0; i < palTag.size(); i++) {
+            CompoundTag t = palTag.getCompound(i);
+            BlockState s = NbtUtils.readBlockState(blocks, t);
+            // an unknown id reads back as air, which would mean "dig this cell out": skip it instead
+            String key = t.getString("Name");
+            boolean bad = s.isAir() && !isAirId(key);
+            pal.add(s);
+            missing.add(bad ? key : null);
+        }
         ListTag list = root.getList("blocks", Tag.TAG_COMPOUND);
         for (int i = 0; i < list.size(); i++) {
             CompoundTag b = list.getCompound(i);
             ListTag p = b.getList("pos", Tag.TAG_INT);
+            String bad = missing.get(b.getInt("state"));
+            if (bad != null) {
+                bp.unknown.merge(bad, 1, Integer::sum);
+                continue;
+            }
             BlockState s = pal.get(b.getInt("state"));
             bp.blocks.add(new Entry(new BlockPos(p.getInt(0), p.getInt(1), p.getInt(2)), s, b.contains("nbt") ? b.getCompound("nbt") : null));
         }
@@ -63,6 +79,13 @@ public final class Blueprint {
         }
         return bp;
     }
+
+    static boolean isAirId(String name) {
+        String n = name.startsWith("minecraft:") ? name.substring(10) : name;
+        return n.equals("air") || n.equals("cave_air") || n.equals("void_air");
+    }
+
+    public int unknownCells() { return unknown.values().stream().mapToInt(Integer::intValue).sum(); }
 
     public CompoundTag toStructure(int dataVersion) {
         CompoundTag root = new CompoundTag();

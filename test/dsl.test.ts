@@ -187,3 +187,31 @@ describe("结构与地形", () => {
     expect(b.issues[0].message).toContain("spruce_planks");
   });
 });
+
+describe("方块 id 校验（游戏里不存在的 id 会变成空气）", () => {
+  it("没有贴图缓存也用内置原版列表校验", async () => {
+    const { VANILLA_BLOCKS_1_21_1 } = await import("../src/core/vanilla-blocks.js");
+    const known = new Set(VANILLA_BLOCKS_1_21_1);
+    expect(known.has("waxed_cut_copper_stairs")).toBe(true);
+    for (const bad of ["waxed_cut_copper_planks", "waxed_copper_block_stairs", "waxed_copper_block_planks"]) expect(known.has(bad)).toBe(false);
+  });
+  it("屋顶材质按族推出真实存在的楼梯/台阶：铜块 → cut_copper，bricks → brick；没有就报出来", async () => {
+    const { VANILLA_BLOCKS_1_21_1 } = await import("../src/core/vanilla-blocks.js");
+    const known = new Set(VANILLA_BLOCKS_1_21_1);
+    const roofBlocks = (material: string) => {
+      const b = new Dsl({ isKnown: n => known.has(n), suggest: () => [] });
+      b.roof({ rect: [[0, 0], [8, 6]], y: 1, type: "gable", ridge: "x", pitch: 0.8, material });
+      const names = new Set<string>();
+      for (const id of b.world.blocks.values()) names.add(parseState(b.world.palette[id]).name);
+      return { names, issues: b.issues };
+    };
+    const cu = roofBlocks("waxed_copper_block");
+    expect(cu.names.has("waxed_cut_copper_stairs")).toBe(true);
+    for (const n of cu.names) expect(known.has(n)).toBe(true);
+    expect(cu.issues.filter(i => i.type === "unknown_block")).toEqual([]);
+    expect(roofBlocks("bricks").names.has("brick_stairs")).toBe(true);
+    const none = roofBlocks("glowstone");
+    expect(none.issues.some(i => i.message.includes("glowstone"))).toBe(true);
+    for (const n of none.names) expect(known.has(n)).toBe(true);
+  });
+});

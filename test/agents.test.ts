@@ -2,7 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { countVoxelTools, getRuntime, RUNTIMES, voxelTool } from "../src/agents/index.js";
+import { countVoxelTools, getRuntime, launch, RUNTIMES, voxelTool } from "../src/agents/index.js";
+import { resolveWinBin } from "../src/agents/util.js";
 import { agentCli } from "../src/agents/run-cli.js";
 import { serve } from "../src/bridge/serve.js";
 
@@ -62,6 +63,32 @@ describe("agent 注册表", () => {
     expect(voxelTool("mcp__plugin_voxelcraft_voxelcraft__voxel_build")).toBe("voxel_build");
     expect(voxelTool("voxelcraft_voxelcraft_voxel_finish")).toBe("voxel_finish");
     expect(voxelTool("view_file")).toBeNull();
+  });
+});
+
+describe("Windows 启动方式（不经 shell:true）", () => {
+  const env = { PATH: "C:\\Users\\a\\.local\\bin;C:\\npm", PATHEXT: ".COM;.EXE;.BAT;.CMD", COMSPEC: "C:\\Windows\\system32\\cmd.exe" };
+  const files = new Set(["c:\\users\\a\\.local\\bin\\claude.exe", "c:\\npm\\agy.cmd"]);
+  const exists = (p: string) => files.has(p.toLowerCase());
+  const plugin = "F:\\Games\\Distant Horizon\\voxelcraft\\bridge";
+  it("裸命令按 PATH + PATHEXT 解析；.exe 直接启动，参数原样（带空格的路径不会被截断）", () => {
+    expect(resolveWinBin("claude", env, exists).toLowerCase()).toBe("c:\\users\\a\\.local\\bin\\claude.exe");
+    const l = launch("claude", ["-p", "--plugin-dir", plugin], env, "win32", exists);
+    expect(l.viaCmd).toBe(false); expect(l.verbatim).toBe(false);
+    expect(l.file.toLowerCase().endsWith("claude.exe")).toBe(true);
+    expect(l.args).toEqual(["-p", "--plugin-dir", plugin]);
+  });
+  it(".cmd 经 cmd.exe /d /s /c，每个参数加引号并转义元字符（& | > 不会被执行）", () => {
+    const l = launch("agy", ["--add-dir", plugin, "-p", "a & del x | y > z"], env, "win32", exists);
+    expect(l.viaCmd).toBe(true); expect(l.verbatim).toBe(true);
+    expect(l.file).toBe(env.COMSPEC);
+    expect(l.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
+    const line = l.args[3];
+    expect(line).toContain('^^^"F:\\Games\\Distant^^^ Horizon\\voxelcraft\\bridge^^^"');
+    expect(line).not.toMatch(/[^^]&/); expect(line).not.toMatch(/[^^]\|/); expect(line).not.toMatch(/[^^]>/);
+  });
+  it("非 Windows 原样", () => {
+    expect(launch("claude", ["x y"], env, "linux")).toEqual({ file: "claude", args: ["x y"], verbatim: false, viaCmd: false });
   });
 });
 

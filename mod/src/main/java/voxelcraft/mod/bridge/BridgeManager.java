@@ -63,9 +63,17 @@ public final class BridgeManager {
         return d.isBlank() ? root().resolve("bridge") : Path.of(d);
     }
 
-    public State state() { return state; }
+    public State state() { return fake != null ? State.READY : state; }
     public String lastError() { return lastError; }
     public synchronized List<String> recentLog() { return List.copyOf(log); }
+
+    /** The bridge's HTTP API as one call; tests swap in an in-process fake (no Node, no model). */
+    public interface Transport { CompletableFuture<JsonElement> call(String method, String path, JsonObject body); }
+
+    private volatile Transport fake;
+
+    /** GameTests: route every bridge call to {@code t} and report READY (null = back to the real bridge). */
+    public synchronized void useForTest(Transport t) { fake = t; }
 
     public synchronized void start() {
         if (process != null && process.isAlive()) return;
@@ -181,6 +189,8 @@ public final class BridgeManager {
     // ---- HTTP ----
 
     private CompletableFuture<JsonElement> call(String method, String path, JsonObject body) {
+        Transport t = fake;
+        if (t != null) return t.call(method, path, body);
         if (state != State.READY) return CompletableFuture.failedFuture(new IOException("bridge " + state.name().toLowerCase() + (lastError.isEmpty() ? "" : ": " + lastError)));
         HttpRequest.Builder rb = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .timeout(Duration.ofSeconds(30))

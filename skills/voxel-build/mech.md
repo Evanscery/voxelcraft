@@ -17,7 +17,9 @@ b.craft({ kind:"airship", gas:"hydrogen", name:"云雀号" }, () => {
 });
 ```
 
-## 声明整机 `craft({kind, gas?, realism?, facing?, name?, crew?}, fn?)`
+> `voxel_start` 返回了 `game.aeronautics` 时，飞艇按 Create Aeronautics 的真实规则核算，读 `aeronautics.md`；下面的气体模型只用于没有这个模组的情况（或 `craft({physics:"generic"})`）。
+
+## 声明整机 `craft({kind, gas?, realism?, facing?, name?, crew?, physics?, rpm?, altitude?}, fn?)`
 - `kind`：`airship` 飞艇 / 浮空船，`ship` 水面船，`machine` 地面机器（风车、磨坊、工厂），只查质量和动力链。
 - `fn` 里放下的方块就是这台机器（码头、系留塔等地面设施放在 `fn` 外面）。飞艇自动按 `aloft` 处理悬空。
 - `facing`：船首方向，缺省取气囊或船体的 `facing`。

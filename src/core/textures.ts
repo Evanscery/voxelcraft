@@ -3,6 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { blockInfo, type Layer, type Shape } from "./blocks.js";
 import type { Props } from "./state.js";
 import { blockNamesFile, hasVanillaTextures, textureDir } from "../textures/fetch-vanilla.js";
+import { VANILLA_BLOCKS_1_21_1 } from "./vanilla-blocks.js";
+import { gameBlock, isGameModded, moddedBlocks } from "./game.js";
 
 export type Face = "up" | "down" | "north" | "south" | "east" | "west";
 export const FACES: Face[] = ["up", "down", "north", "south", "east", "west"];
@@ -104,24 +106,35 @@ export function resolveFaces(name: string, props: Props): Faces | null {
 }
 
 let names: Set<string> | null = null;
+/** 原版所有方块名：有贴图缓存时取缓存里的列表，否则用内置的 1.21.1 列表 */
 export function vanillaBlockNames(): Set<string> {
-  if (!names) names = new Set(existsSync(blockNamesFile()) ? readFileSync(blockNamesFile(), "utf8").split("\n").filter(Boolean) : []);
+  if (!names) names = new Set(existsSync(blockNamesFile()) ? readFileSync(blockNamesFile(), "utf8").split("\n").filter(Boolean) : VANILLA_BLOCKS_1_21_1);
   return names;
 }
 
-/** 方块名是否为原版方块。贴图缺失时（离线回退模式）一律放行 */
+/** 方块名是否为原版方块（没有贴图缓存时也校验：用内置列表，不再一律放行） */
 export function isKnownBlock(name: string): boolean {
-  if (!texturesAvailable()) return true;
-  return vanillaBlockNames().has(name);
+  if (name.includes(":") && !name.startsWith("minecraft:")) return isGameModded(name); // 模组方块：只认这局游戏目录里有的
+  return vanillaBlockNames().has(name.replace(/^minecraft:/, ""));
+}
+
+/** 模组方块的属性取值（来自游戏目录）；原版或不在目录里返回 null */
+export function moddedPropDomain(name: string): Record<string, string[]> | null {
+  if (!isGameModded(name)) return null;
+  return gameBlock(name)?.p ?? {};
 }
 
 /** 猜测拼错的方块名：优先同后缀（_stairs 等）的候选 */
 export function suggestBlocks(name: string, n = 3): string[] {
   const suffix = /_(stairs|slab|fence|fence_gate|wall|pane|trapdoor|door|carpet|log|planks|leaves)$/.exec(name)?.[0];
-  let pool = [...vanillaBlockNames()];
+  const ns = name.includes(":") && !name.startsWith("minecraft:");
+  if (ns) name = name.slice(name.indexOf(":") + 1);
+  // 带命名空间的名字在模组方块里找（没有游戏目录时为空，退回原版）
+  let pool = ns && moddedBlocks().length ? [...moddedBlocks()] : [...vanillaBlockNames()];
+  const bare = (c: string) => c.slice(c.indexOf(":") + 1);
   if (suffix) { const same = pool.filter(b => b.endsWith(suffix)); if (same.length) pool = same; }
   // 包含关系优先（如 chain → iron_chain），其次按编辑距离
-  const score = (c: string) => (c.includes(name) ? -100 + c.length - name.length : lev(name, c));
+  const score = (c: string) => (bare(c).includes(name) ? -100 + bare(c).length - name.length : lev(name, bare(c)));
   return pool.map(c => [c, score(c)] as const).sort((a, b) => a[1] - b[1]).slice(0, n).map(s => s[0]);
 }
 

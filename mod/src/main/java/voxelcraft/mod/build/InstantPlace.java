@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** Creative / operator placement: the whole design, a few thousand blocks per tick, with an undo snapshot. */
+/** Creative / operator placement: the whole design (optionally clearing the rest of its box), a few thousand blocks per tick, with an undo snapshot. */
 public final class InstantPlace implements Tasks.TickTask {
     public record Undo(ServerLevel level, List<WorldWriter.Before> cells, List<UUID> entities, String label) {}
 
@@ -36,10 +36,15 @@ public final class InstantPlace implements Tasks.TickTask {
     private int i;
 
     public InstantPlace(ServerLevel level, Blueprint bp, Placement pl, int perTick, UUID who, Consumer<String> done) {
+        this(level, bp, pl, false, perTick, who, done);
+    }
+
+    /** clearArea: also turn every unused cell of the design box into air (see BuildPlan). */
+    public InstantPlace(ServerLevel level, Blueprint bp, Placement pl, boolean clearArea, int perTick, UUID who, Consumer<String> done) {
         this.level = level;
         this.bp = bp;
         this.pl = pl;
-        this.order = BuildOrder.sort(bp.blocks);
+        this.order = BuildPlan.entries(bp, clearArea);
         this.perTick = perTick;
         this.who = who;
         this.done = done;
@@ -52,6 +57,7 @@ public final class InstantPlace implements Tasks.TickTask {
             Blueprint.Entry e = order.get(i);
             BlockPos p = pl.world(bp, e.pos());
             if (!level.isInWorldBounds(p)) continue;
+            if (e.state().isAir() && level.getBlockState(p).isAir()) continue;
             before.add(WorldWriter.snapshot(level, p));
             WorldWriter.place(level, p, pl.state(e.state()), e.nbt(), false);
         }

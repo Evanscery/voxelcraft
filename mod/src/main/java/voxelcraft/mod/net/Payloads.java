@@ -61,30 +61,55 @@ public final class Payloads {
         @Override public Type<SetPlacement> type() { return TYPE; }
     }
 
-    /** Held blueprint: instant (creative build) | book (material list book) | swap (a=from state, b=to block id) | revise (a=instruction) */
-    public record BlueprintAction(String action, String a, String b) implements CustomPacketPayload {
+    /**
+     * Blueprint actions. {@code id} names the blueprint (empty = the held one).
+     * instant (a = "clear" to also clear the design box) | book | swap (a = from state, b = to block id) |
+     * upgrade (held blueprint becomes blueprint {@code id}, keeping its position)
+     */
+    public record BlueprintAction(String action, String id, String a, String b) implements CustomPacketPayload {
         public static final Type<BlueprintAction> TYPE = typeOf("blueprint_action");
         public static final StreamCodec<RegistryFriendlyByteBuf, BlueprintAction> CODEC = CustomPacketPayload.codec(
-                (p, b) -> { b.writeUtf(p.action); b.writeUtf(p.a, 4000); b.writeUtf(p.b, 4000); },
-                b -> new BlueprintAction(b.readUtf(), b.readUtf(4000), b.readUtf(4000)));
+                (p, b) -> { b.writeUtf(p.action); b.writeUtf(p.id); b.writeUtf(p.a, 4000); b.writeUtf(p.b, 4000); },
+                b -> new BlueprintAction(b.readUtf(), b.readUtf(), b.readUtf(4000), b.readUtf(4000)));
         @Override public Type<BlueprintAction> type() { return TYPE; }
+    }
+
+    /** writeUtf(s, max) throws past max characters: long critiques / errors are cut instead. */
+    static String cut(String s, int max) {
+        if (s == null) return "";
+        return s.length() <= max ? s : s.substring(0, max - 1) + "…";
     }
 
     // ---------------- server → client ----------------
 
+    /** A design job as the player sees it; {@code parent} = the job a revision was made from ("" for new designs). */
     public record JobInfo(String id, String prompt, String status, String phase, int iteration, int maxIterations,
-                          String critique, String blueprint, String error, boolean preview, String kind) {
+                          String critique, String blueprint, String error, boolean preview, String kind, String parent) {
+        public JobInfo {
+            prompt = cut(prompt, 4000);
+            status = status == null ? "queued" : status;
+            phase = phase == null ? "" : phase;
+            critique = cut(critique, 8000);
+            blueprint = blueprint == null ? "" : blueprint;
+            error = cut(error, 2000);
+            kind = kind == null ? "design" : kind;
+            parent = parent == null ? "" : parent;
+        }
+
         void write(FriendlyByteBuf b) {
             b.writeUtf(id); b.writeUtf(prompt, 4000); b.writeUtf(status); b.writeUtf(phase);
             b.writeVarInt(iteration); b.writeVarInt(maxIterations);
-            b.writeUtf(critique == null ? "" : critique, 8000); b.writeUtf(blueprint == null ? "" : blueprint);
-            b.writeUtf(error == null ? "" : error, 2000); b.writeBoolean(preview); b.writeUtf(kind == null ? "design" : kind);
+            b.writeUtf(critique, 8000); b.writeUtf(blueprint);
+            b.writeUtf(error, 2000); b.writeBoolean(preview); b.writeUtf(kind);
+            b.writeUtf(parent);
         }
 
         static JobInfo read(FriendlyByteBuf b) {
             return new JobInfo(b.readUtf(), b.readUtf(4000), b.readUtf(), b.readUtf(), b.readVarInt(), b.readVarInt(),
-                    b.readUtf(8000), b.readUtf(), b.readUtf(2000), b.readBoolean(), b.readUtf());
+                    b.readUtf(8000), b.readUtf(), b.readUtf(2000), b.readBoolean(), b.readUtf(), b.readUtf());
         }
+
+        public boolean revision() { return !parent.isEmpty(); }
 
         public boolean active() { return "queued".equals(status) || "running".equals(status); }
     }
@@ -92,7 +117,7 @@ public final class Payloads {
     public record JobList(List<JobInfo> jobs, String bridge) implements CustomPacketPayload {
         public static final Type<JobList> TYPE = typeOf("job_list");
         public static final StreamCodec<RegistryFriendlyByteBuf, JobList> CODEC = CustomPacketPayload.codec(
-                (p, b) -> { b.writeVarInt(p.jobs.size()); p.jobs.forEach(j -> j.write(b)); b.writeUtf(p.bridge, 2000); },
+                (p, b) -> { b.writeVarInt(p.jobs.size()); p.jobs.forEach(j -> j.write(b)); b.writeUtf(cut(p.bridge, 2000), 2000); },
                 b -> {
                     int n = b.readVarInt();
                     List<JobInfo> l = new ArrayList<>(n);

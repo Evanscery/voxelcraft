@@ -328,7 +328,9 @@ b.terrain({ rect, height: (x, z) => 20 + cliff(z - 30) + fbm(x, z, 20, 3) * 2 })
 | `engine({at:[x,y,z], facing="north", kind="steam", size=1, kW?, block?, stack?, name?})` | 动力源，`facing` 为输出轴方向：`steam` 卧式锅炉 + 炉膛 + 冒烟烟囱、`diesel` 缸体 + 活塞排 + 排气管、`arcane` 晶体柱 + 玻璃罩 + 光棒、`clockwork` 簧盒 + 两侧齿轮。`size` 1–3。返回 `{output, kW}`，`output` 是输出轴端点 |
 | `shaft({path:[[x,y,z],...], block="polished_basalt", joint="copper_block"})` | 传动轴：同 `pipe` 的直角折线，把 `engine().output` 接到桨毂或机器（首尾要和它们面相接） |
 | `craft({kind:"airship"\|"ship"\|"machine", gas?, realism?, facing?, name?}, fn?)` | 声明整机：`fn` 里放的就是这台机器；不传 `fn` 则整个建筑都算。详见 `mech.md` |
-| `weigh()` | 称重：到这一行为止（`craft` 回调里即这台机器）已放方块的质量 `t`、重心 `com`（局部坐标）、托起它各气体要的囊内体积 `need`（m³）。先放重物再按它定气囊的位置和大小，不要自己估。详见 `mech.md` |
+| `weigh()` | 称重：到这一行为止（`craft` 回调里即这台机器）已放方块的质量 `t`、重心 `com`（局部坐标）、托起它各气体要的囊内体积 `need`（m³）。先放重物再按它定气囊的位置和大小，不要自己估。装了 Create Aeronautics 时还有 `aero`：游戏真实质量（kpg）、要几块 levitite、多少 m³ 热气和几台燃烧器。详见 `mech.md` |
+| `aeroBlock(role, prefer?)` | Create Aeronautics：这局游戏里该角色（`assembler` `levitite` `burner` `vent` `envelope` `propeller` `bearing` `sail` `source` `kinetic` `helm` `sensor`）的真实方块 id，来自游戏目录。没有游戏目录或没有该角色时报错。详见 `aeronautics.md` |
+| `gameBlocks(query?)` | 这局游戏装的模组 `mods` 和含关键字的模组方块 id `blocks`（最多 60 个）；场地不是从游戏扫描来的时为空 |
 | `part(kind, {at, cells?, name?, data?})` | 登记自建部件（自己砌的气囊、尾翼、舵、机器），`kind`：`lift / thruster / power / transmission / control_surface / hull / ballast / machine`。详见 `mech.md` |
 | `gear({at:[x,y,z], axis="z", r=3, teeth?, block="copper_block", hub?, spokes=true})` | 装饰齿轮：轮缘 + 齿 + 轮辐，盘面垂直于 `axis` |
 | `pipe({path:[[x,y,z],...], block="lightning_rod", joint?, carries="steam"})` | 管道：折点间直角管路（非轴对齐段自动拆成 x→z→y），细管（避雷针、末地烛、锁链、栅栏、墙）自动顺管向，折点加接头（细管默认 `copper_block`）。机械分析里管道也能把动力连过去；纯装饰的设 `carries:false` |

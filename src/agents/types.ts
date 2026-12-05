@@ -27,9 +27,8 @@ export interface Invocation {
   bin: string;
   args: string[];
   env: NodeJS.ProcessEnv;
-  /** 提示经 stdin 传入（为空则已在 args 里） */
+  /** 提示经 stdin 传入（为空则已在 args 里）。启动方式由 util.launch 决定（从不用 shell:true） */
   stdin?: string;
-  shell: boolean;
 }
 
 /** 输出里的一次工具调用；key 相同的多条事件（如开始 / 结束）只算一次 */

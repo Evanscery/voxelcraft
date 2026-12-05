@@ -3,6 +3,9 @@
 // 构建结束时 src/mech 的分析模块会算质量与重心、浮力、配平、推力与航速、动力链是否接通、尾翼够不够。
 import { CW, DIR_VEC, OPPOSITE, type Dir } from "../core/state.js";
 import { analyzeCraft } from "../mech/analyze.js";
+import { AERO, aeroCatalog, aeroMass, airPressure, wantsAero, type AeroRole } from "../mech/aero.js";
+import { gameBlock, gameCatalog } from "../core/game.js";
+import { unkey } from "../core/world.js";
 import { GAS_LIFT, SOURCE_KW, type CraftConfig, type LiftGas } from "../mech/parts.js";
 import type { Builder, V3 } from "./builder.js";
 import { pipe, type PipeOptions } from "./vehicle.js";
@@ -115,6 +118,16 @@ export interface Weight {
   need: Record<LiftGas, number>;
   /** 已有气囊时：当前浮力（t）与浮力比 */
   lift?: { volume: number; liftT: number; ratio: number };
+  /** Create Aeronautics（physics: "aeronautics"）：按游戏真实质量算出的需求 */
+  aero?: AeroNeed;
+}
+export interface AeroNeed {
+  /** 到这一行为止的 Sable 质量（kpg）、重量（× 重力 11） */
+  kpg: number; weight: number;
+  /** 全靠 levitite 托住要多少块（每块 lift_strength 来自游戏数据） */
+  levitite: { id: string | null; liftEach: number; blocks: number };
+  /** 全靠热气囊：在建造高度要多少 m³ 热气、几台燃烧器（每台 500 m³） */
+  hotAir: { m3: number; burners: number; pressure: number };
 }
 /**
  * 称重：按机械分析同样的规则（飞艇轻型构造、蒙皮按织物）算到这一行为止已放方块的质量与重心。
@@ -123,10 +136,42 @@ export interface Weight {
 export function weigh(b: B): Weight {
   const craft: CraftConfig = b.meta.craft ?? { kind: "airship" };
   const cells = b.capturing() ?? b.meta.craftCells;
+  if (craft.kind === "airship" && wantsAero(craft)) {
+    const keys = cells ?? [...b.world.blocks.keys()].filter(k => !b.meta.terrain.has(k));
+    const m = aeroMass(b.world, keys);
+    const com = b.toLocal(m.com[0], m.com[1], m.com[2]).map(v => Math.round(v * 10) / 10) as V3;
+    let minY = Infinity;
+    for (const k of keys) minY = Math.min(minY, unkey(k)[1]);
+    const need = Object.fromEntries(Object.entries(GAS_LIFT).map(([g, kg]) => [g, Math.ceil((m.M * 1000) / kg)])) as Record<LiftGas, number>;
+    return { t: Math.round(m.M) / 1000, com, blocks: m.blocks, heaviest: m.heaviest, need, aero: aeroNeed(m.M, craft.altitude ?? (Number.isFinite(minY) ? minY : 63)) };
+  }
   const r = analyzeCraft({ world: b.world, craft, parts: b.meta.parts, cells, terrain: b.meta.terrain, rooms: b.meta.rooms }, ["mass", "lift"]);
   const m = r.report.mass ?? { t: 0, com: [0, 0, 0], blocks: 0, heaviest: [] };
   const com = b.toLocal(m.com[0], m.com[1], m.com[2]).map(v => Math.round(v * 10) / 10) as V3;
   const need = Object.fromEntries(Object.entries(GAS_LIFT).map(([g, kg]) => [g, Math.ceil((m.t * 1000) / kg)])) as Record<LiftGas, number>;
   const L = r.report.lift;
   return { t: m.t, com, blocks: m.blocks, heaviest: m.heaviest, need, ...(L && L.volume ? { lift: { volume: L.volume, liftT: L.liftT, ratio: L.ratio } } : {}) };
+}
+
+/** 托起 M（kpg）在高度 y 需要多少 levitite / 热气 */
+export function aeroNeed(M: number, y: number): AeroNeed {
+  const lev = (aeroCatalog().levitite ?? [])[0] ?? null, liftEach = (lev && gameBlock(lev)?.f?.lift) || 10;
+  const p = Math.max(0.05, airPressure(y)), m3 = Math.ceil(M / (AERO.liftPerM3 * p) - 1e-9);
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  return {
+    kpg: r1(M), weight: r1(M * AERO.gravity),
+    levitite: { id: lev, liftEach, blocks: Math.ceil(M / liftEach - 1e-9) },
+    hotAir: { m3, burners: Math.ceil(m3 / AERO.burnerM3), pressure: Math.round(p * 100) / 100 },
+  };
+}
+
+/**
+ * 这局游戏里扮演某个 Aeronautics 角色的方块 id（来自游戏目录，不是猜的）。prefer 优先选含这个词的（如 "andesite"）。
+ * 目录里没有 → 报错并列出有的角色，不会静默换成原版方块。
+ */
+export function aeroBlock(b: B, role: AeroRole, prefer?: string): string {
+  if (!gameCatalog()) throw new Error("没有游戏目录：aeroBlock 只能用于从游戏里扫描来的场地（mod 会同时导出这局游戏的方块与物理数据）");
+  const cat = aeroCatalog(), list = cat[role] ?? [];
+  if (!list.length) throw new Error(`这局游戏里没有 ${role} 角色的方块。有的角色：${Object.entries(cat).map(([r, l]) => `${r}(${l!.length})`).join("、") || "无（没装 Create Aeronautics？）"}`);
+  return (prefer && list.find(id => id.includes(prefer))) || list.slice().sort((x, y) => x.length - y.length)[0];
 }

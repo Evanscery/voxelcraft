@@ -44,6 +44,12 @@ export interface CraftConfig {
   facing?: Dir;
   /** 额定乘员（核对床位） */
   crew?: number;
+  /** 物理模型：aeronautics = 按这局游戏里 Create Aeronautics / Sable 的真实规则核算（需要游戏目录；装了 aeronautics 的飞艇默认用它）；generic = VoxelCraft 自带的气体模型 */
+  physics?: "aeronautics" | "generic";
+  /** aeronautics：螺旋桨转速（RPM，缺省 64） */
+  rpm?: number;
+  /** aeronautics：按这个世界高度核算气压与升力（缺省 = 建造位置的高度） */
+  altitude?: number;
 }
 
 /** 每立方米净浮力（kg/m³，海平面 15℃）。1 格 = 1 m（原版尺度） */
